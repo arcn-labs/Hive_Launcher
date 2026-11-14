@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Nectar Minecraft Launcher — Main Entrypoint.
+
+mod bridge;
+mod i18n;
+mod mark;
+mod palette;
+
+use std::process::ExitCode;
+use cxx_qt_lib::{QQmlApplicationEngine, QString, QUrl};
+
+const BUNDLED_FONTS: i32 = 4;
+
+fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,nectar=debug")),
+        )
+        .init();
+
+    tracing::info!("Starting Nectar Minecraft Launcher v{}", env!("CARGO_PKG_VERSION"));
+
+    bridge::native::ffi::prepare_qt_without_log();
+
+    #[cfg(target_os = "linux")]
+    let mut app = bridge::native::ffi::create_qt_app();
+    #[cfg(not(target_os = "linux"))]
+    let mut app = cxx_qt_lib::QGuiApplication::new();
+
+    if let Some(mut app) = app.as_mut() {
+        app.as_mut().set_application_name(&QString::from("Nectar"));
+        app.as_mut().set_application_version(&QString::from(env!("CARGO_PKG_VERSION")));
+    }
+
+    // Load bundled typography
+    let fonts = bridge::native::ffi::load_bundled_fonts();
+    if fonts < BUNDLED_FONTS {
+        tracing::warn!(loaded = fonts, expected = BUNDLED_FONTS, "Some bundled fonts could not be loaded");
+    }
+
+    // Set application icons
+    for size in [16, 20, 24, 32, 40, 48, 64, 256] {
+        bridge::native::ffi::add_app_icon_image(size, &mark::render(size as usize));
+    }
+    bridge::native::ffi::apply_app_icon();
+
+    let mut engine = QQmlApplicationEngine::new();
+    if let Some(mut engine) = engine.as_mut() {
+        bridge::native::ffi::register_qml_app_engine(engine.as_mut());
+        engine.load(&QUrl::from("qrc:/qt/qml/app/nectarlink/qml/MainWindow.qml"));
+        bridge::native::ffi::show_main_window();
+    }
+
+    let code = app.as_mut().map_or(1, |app| app.exec());
+    drop(engine);
+    drop(app);
+
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
+}

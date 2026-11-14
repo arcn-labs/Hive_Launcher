@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Preferences singleton for QML.
+
+use std::pin::Pin;
+use cxx_qt_lib::QString;
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qml_singleton]
+        #[qproperty(QString, theme)]
+        #[qproperty(QString, seed)]
+        #[qproperty(QString, color_mode)]
+        #[qproperty(bool, amoled)]
+        #[qproperty(bool, backdrop)]
+        #[qproperty(bool, comb_motion)]
+        #[qproperty(bool, walkthrough_completed)]
+        #[qproperty(i32, window_width)]
+        #[qproperty(i32, window_height)]
+        #[qproperty(i32, window_x)]
+        #[qproperty(i32, window_y)]
+        #[qproperty(bool, has_window_position)]
+        #[qproperty(bool, window_maximized)]
+        #[qproperty(QString, window_screen)]
+        #[qproperty(QString, command_palette_hotkey)]
+        #[qproperty(i32, allocated_ram_mb)]
+        #[qproperty(QString, java_path)]
+        type Preferences = super::PreferencesRust;
+
+        #[qinvokable]
+        fn save_window_geometry(
+            self: Pin<&mut Preferences>,
+            screen: &QString,
+            width: i32,
+            height: i32,
+            x: i32,
+            y: i32,
+            maximized: bool,
+        );
+
+        #[qinvokable]
+        fn restart_walkthrough(self: Pin<&mut Preferences>);
+    }
+
+    impl cxx_qt::Threading for Preferences {}
+    impl cxx_qt::Initialize for Preferences {}
+}
+
+pub struct PreferencesRust {
+    pub theme: QString,
+    pub seed: QString,
+    pub color_mode: QString,
+    pub amoled: bool,
+    pub backdrop: bool,
+    pub comb_motion: bool,
+    pub walkthrough_completed: bool,
+    pub window_width: i32,
+    pub window_height: i32,
+    pub window_x: i32,
+    pub window_y: i32,
+    pub has_window_position: bool,
+    pub window_maximized: bool,
+    pub window_screen: QString,
+    pub command_palette_hotkey: QString,
+    pub allocated_ram_mb: i32,
+    pub java_path: QString,
+}
+
+impl Default for PreferencesRust {
+    fn default() -> Self {
+        Self {
+            theme: QString::from("hive"),
+            seed: QString::from("honey"),
+            color_mode: QString::from("dark"),
+            amoled: false,
+            backdrop: false,
+            comb_motion: true,
+            walkthrough_completed: true,
+            window_width: 1120,
+            window_height: 740,
+            window_x: 100,
+            window_y: 100,
+            has_window_position: false,
+            window_maximized: false,
+            window_screen: QString::from(""),
+            command_palette_hotkey: QString::from("Ctrl+K"),
+            allocated_ram_mb: 4096,
+            java_path: QString::from(""),
+        }
+    }
+}
+
+impl cxx_qt::Initialize for qobject::Preferences {
+    fn initialize(self: Pin<&mut Self>) {
+        // Defaults already populated by PreferencesRust::default()
+    }
+}
+
+impl qobject::Preferences {
+    pub fn save_window_geometry(
+        mut self: Pin<&mut Self>,
+        screen: &QString,
+        width: i32,
+        height: i32,
+        x: i32,
+        y: i32,
+        maximized: bool,
+    ) {
+        self.as_mut().set_window_screen(screen.clone());
+        self.as_mut().set_window_width(width);
+        self.as_mut().set_window_height(height);
+        self.as_mut().set_window_x(x);
+        self.as_mut().set_window_y(y);
+        self.as_mut().set_window_maximized(maximized);
+        self.as_mut().set_has_window_position(true);
+    }
+
+    pub fn restart_walkthrough(mut self: Pin<&mut Self>) {
+        self.as_mut().set_walkthrough_completed(false);
+    }
+}
