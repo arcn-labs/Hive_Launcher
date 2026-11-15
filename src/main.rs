@@ -48,7 +48,7 @@ fn main() -> ExitCode {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         bridge::native::ffi::register_qml_app_engine(engine.as_mut());
-        engine.load(&QUrl::from("qrc:/qt/qml/app/nectarlink/qml/MainWindow.qml"));
+        engine.load(&QUrl::from("qrc:/qt/qml/app/nectar/qml/MainWindow.qml"));
         bridge::native::ffi::show_main_window();
     }
 

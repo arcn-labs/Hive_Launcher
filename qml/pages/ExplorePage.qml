@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Dialogs
-import app.nectarlink
+import app.nectar
 
 // Explore Page: Modrinth & CurseForge browser for mods, resource packs, shaders, and modpacks.
 Item {

@@ -13,6 +13,7 @@
 #include <QtCore/QStorageInfo>
 #include <QtCore/QStringList>
 #include <QtCore/QTimeZone>
+#include <QtCore/QTimer>
 #include <QtCore/QTranslator>
 #include <QtCore/QUrl>
 #include <QtCore/QtEnvironmentVariables>
@@ -107,6 +108,18 @@ void show_main_window()
                 win->requestActivate();
                 win->setVisible(true);
                 QMetaObject::invokeMethod(win, "restoreAndBringToFront");
+
+                if (const char *shotPath = std::getenv("NECTAR_SCREENSHOT_PATH")) {
+                    const char *pageName = std::getenv("NECTAR_SCREENSHOT_PAGE");
+                    QString page = pageName ? QString::fromUtf8(pageName) : QStringLiteral("home");
+                    QString outPath = QString::fromUtf8(shotPath);
+                    win->setProperty("page", page);
+                    QTimer::singleShot(1000, [win, outPath]() {
+                        const QImage img = win->grabWindow();
+                        img.save(outPath);
+                        QCoreApplication::quit();
+                    });
+                }
             }
         }
     }
@@ -362,7 +375,7 @@ bool install_translator(rust::Str dir, rust::Str language)
     // translation (`nectarlink_es_ES.qm` missing), or English, stays English.
     bool installed = false;
     auto *app = new QTranslator(QCoreApplication::instance());
-    if (app->load(locale, QStringLiteral("nectarlink"), QStringLiteral("_"), folder)) {
+    if (app->load(locale, QStringLiteral("nectar"), QStringLiteral("_"), folder)) {
         installed = QCoreApplication::installTranslator(app);
         appTranslator() = app;
     } else {
@@ -714,7 +727,7 @@ std::vector<std::string> processArguments()
     while (std::getline(cmdline, arg, '\0'))
         args.push_back(arg);
     if (args.empty())
-        args.emplace_back("nectarlink");
+        args.emplace_back("nectar");
     return args;
 }
 } // namespace
@@ -736,7 +749,7 @@ std::unique_ptr<QGuiApplication> create_qt_app()
     static int s_argc = static_cast<int>(s_args.size());
     auto app = std::unique_ptr<QGuiApplication>(new QApplication(s_argc, s_argv_list.data()));
     // On Wayland this is the app id, which is how the dock finds our icon and name.
-    QGuiApplication::setDesktopFileName(QStringLiteral("nectarlink"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("nectar"));
     QObject::connect(app.get(), &QCoreApplication::aboutToQuit, app.get(), []() {
         qtEventLoopRunning().store(false, std::memory_order_release);
     });
@@ -754,7 +767,7 @@ std::unique_ptr<QGuiApplication> create_qt_app()
     return app;
 #else
     static int s_argc = 1;
-    static char s_arg0[] = "nectarlink";
+    static char s_arg0[] = "nectar";
     static char *s_argv[] = { s_arg0, nullptr };
     return std::make_unique<QGuiApplication>(s_argc, s_argv);
 #endif

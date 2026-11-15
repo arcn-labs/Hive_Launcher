@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import QtQuick.Shapes
-import app.nectarlink
+import app.nectar
 
 // The installer's and the uninstaller's window (src/setup.rs). One window,
 // three moments: welcome, working, done. Its own fixed colors (honey on warm
@@ -511,9 +511,9 @@ NativeWindow {
                 font.pixelSize: 13
                 font.underline: true
                 color: window.honey
-                text: "github.com/thtbee/nectarlink/releases/latest"
+                text: "github.com/ItsARCn/Nectar/releases/latest"
                 Accessible.role: Accessible.Link
-                Accessible.name: qsTr("Open the Android app download page")
+                Accessible.name: qsTr("Open the download page")
                 Accessible.onPressAction: Setup.openAndroidPage()
                 MouseArea {
                     anchors.fill: parent
@@ -528,7 +528,7 @@ NativeWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 12
                 SetupButton {
-                    text: window.removing ? qsTr("Close") : qsTr("Open NectarLink")
+                    text: window.removing ? qsTr("Close") : qsTr("Open Nectar")
                     fill: window.removing ? window.ink : window.honey
                     ink: window.removing ? window.bg : window.onHoney
                     focusColor: window.honey
@@ -607,7 +607,7 @@ NativeWindow {
                             anchors.fill: parent
                             anchors.margins: -6
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Qt.openUrlExternally("https://github.com/thtbee/nectarlink/blob/main/docs/guide/privacy-and-security.md")
+                            onClicked: Qt.openUrlExternally("https://github.com/ItsARCn/Nectar/blob/main/README.md")
                         }
                     }
                 }

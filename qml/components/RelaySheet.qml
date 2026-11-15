@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma ComponentBehavior: Bound
 import QtQuick
-import app.nectarlink
+import app.nectar
 
 Sheet {
     id: sheet

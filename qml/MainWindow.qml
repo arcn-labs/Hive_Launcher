@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Effects
-import app.nectarlink
+import app.nectar
 
 // The main window: navigation rail, title bar and pages. Before any device
 // is paired it shows the welcome (pairing) screen instead.
@@ -907,11 +907,11 @@ NativeWindow {
                 source: {
                     if (!active) return ""
                     switch (window.page) {
-                    case "settings": return "qrc:/qt/qml/app/nectarlink/qml/pages/SettingsPage.qml"
-                    case "instances": return "qrc:/qt/qml/app/nectarlink/qml/pages/InstancesPage.qml"
-                    case "explore": return "qrc:/qt/qml/app/nectarlink/qml/pages/ExplorePage.qml"
-                    case "accounts": return "qrc:/qt/qml/app/nectarlink/qml/pages/AccountsPage.qml"
-                    default: return "qrc:/qt/qml/app/nectarlink/qml/pages/HomePage.qml"
+                    case "settings": return "qrc:/qt/qml/app/nectar/qml/pages/SettingsPage.qml"
+                    case "instances": return "qrc:/qt/qml/app/nectar/qml/pages/InstancesPage.qml"
+                    case "explore": return "qrc:/qt/qml/app/nectar/qml/pages/ExplorePage.qml"
+                    case "accounts": return "qrc:/qt/qml/app/nectar/qml/pages/AccountsPage.qml"
+                    default: return "qrc:/qt/qml/app/nectar/qml/pages/HomePage.qml"
                     }
                 }
                 onLoaded: {
@@ -964,14 +964,14 @@ NativeWindow {
     Loader {
         anchors.fill: parent
         active: AppController.status !== "ready"
-        source: active ? "qrc:/qt/qml/app/nectarlink/qml/pages/WelcomePage.qml" : ""
+        source: active ? "qrc:/qt/qml/app/nectar/qml/pages/WelcomePage.qml" : ""
     }
 
     Loader {
         id: walkthroughLoader
         anchors.fill: parent
         active: window.showWalkthrough
-        source: active ? "qrc:/qt/qml/app/nectarlink/qml/pages/WalkthroughPage.qml" : ""
+        source: active ? "qrc:/qt/qml/app/nectar/qml/pages/WalkthroughPage.qml" : ""
         onLoaded: {
             if ("deviceId" in item)
                 item.deviceId = Qt.binding(() => window.currentDeviceId)
@@ -1170,7 +1170,7 @@ NativeWindow {
         id: doctorLoader
         anchors.fill: parent
         active: false
-        source: active ? "qrc:/qt/qml/app/nectarlink/qml/components/DoctorSheet.qml" : ""
+        source: active ? "qrc:/qt/qml/app/nectar/qml/components/DoctorSheet.qml" : ""
         onLoaded: item.open()
     }
     Connections {
@@ -1197,7 +1197,7 @@ NativeWindow {
         id: commandPaletteLoader
         anchors.fill: parent
         active: AppController.commandPaletteOpen
-        source: active ? "qrc:/qt/qml/app/nectarlink/qml/components/CommandPalette.qml" : ""
+        source: active ? "qrc:/qt/qml/app/nectar/qml/components/CommandPalette.qml" : ""
     }
 
     Toast {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
-import app.nectarlink
+import app.nectar
 
 // First-run setup walkthrough (7 steps): Welcome, Privacy, Install phone app,
 // Pair, Choose what to share, Optional setup, and You are set.
@@ -978,7 +978,7 @@ FocusScope {
                                             variant: "tonal"
                                             size: "sm"
                                             Accessible.name: qsTr("Open Android release page in browser")
-                                            onClicked: Qt.openUrlExternally("https://github.com/thtbee/nectarlink/releases/latest")
+                                            onClicked: Qt.openUrlExternally("https://github.com/ItsARCn/Nectar/releases/latest")
                                         }
 
                                         Button {
@@ -990,7 +990,7 @@ FocusScope {
                                             size: "sm"
                                             Accessible.name: qsTr("Copy Android release URL")
                                             onClicked: {
-                                                AppController.copyText("https://github.com/thtbee/nectarlink/releases/latest")
+                                                AppController.copyText("https://github.com/ItsARCn/Nectar/releases/latest")
                                                 copied = true
                                                 resetCopyUrlTimer.restart()
                                             }

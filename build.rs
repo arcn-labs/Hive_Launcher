@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Builds the QML module `app.nectarlink`, compiles in bundled fonts and shaders,
+//! Builds the QML module `app.nectar`, compiles in bundled fonts and shaders,
 //! and links the C++ native window helpers and Qt 6.
 
 use std::{
@@ -127,7 +127,7 @@ fn main() {
         println!("cargo:rerun-if-changed={qml}");
     }
 
-    let module = QmlModule::new("app.nectarlink")
+    let module = QmlModule::new("app.nectar")
         .qml_files(QML.iter().map(|f| QmlFile::from(*f)))
         .qml_files(QML_SINGLETONS.iter().map(|f| QmlFile::from(*f).singleton(true)));
 

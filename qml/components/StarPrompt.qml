@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Shapes
-import app.nectarlink
+import app.nectar
 
 // Asks once for a star on GitHub (or support): right as the window opens after an update, or
 // after ten minutes of use on a new install. A honeycomb cell lands in the corner

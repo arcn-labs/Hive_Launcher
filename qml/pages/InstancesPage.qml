@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Dialogs
-import app.nectarlink
+import app.nectar
 
 // Instances Page: Manage all Minecraft installations and versions.
 Item {

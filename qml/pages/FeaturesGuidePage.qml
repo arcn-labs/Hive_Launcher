@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
-import app.nectarlink
+import app.nectar
 
 // In-app Features Guide page: searchable and filterable reference to every
 // NectarLink feature, live capability status when a phone is connected,

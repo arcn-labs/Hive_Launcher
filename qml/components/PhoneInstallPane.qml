@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import app.nectarlink
+import app.nectar
 
 // Settings › Install on a phone: three steps (USB tools, the phone, the app),
 // each checked live while this pane exists. It's loaded only while its

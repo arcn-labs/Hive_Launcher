@@ -33,6 +33,7 @@ pub mod qobject {
         #[qproperty(QString, command_palette_hotkey)]
         #[qproperty(i32, allocated_ram_mb)]
         #[qproperty(QString, java_path)]
+        #[qproperty(i32, ui_scale)]
         type Preferences = super::PreferencesRust;
 
         #[qinvokable]
@@ -72,6 +73,7 @@ pub struct PreferencesRust {
     pub command_palette_hotkey: QString,
     pub allocated_ram_mb: i32,
     pub java_path: QString,
+    pub ui_scale: i32,
 }
 
 impl Default for PreferencesRust {
@@ -94,6 +96,7 @@ impl Default for PreferencesRust {
             command_palette_hotkey: QString::from("Ctrl+K"),
             allocated_ram_mb: 4096,
             java_path: QString::from(""),
+            ui_scale: 100,
         }
     }
 }

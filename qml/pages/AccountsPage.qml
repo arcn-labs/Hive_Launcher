@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Dialogs
-import app.nectarlink
+import app.nectar
 
 // Accounts Page: Manage Minecraft profiles (Microsoft and offline accounts).
 Item {
@@ -66,37 +66,41 @@ Item {
                 width: parent.width
                 padding: 20
 
-                Row {
+                Item {
                     width: parent.width
-                    spacing: 16
+                    height: Math.max(accountAvatarRow.implicitHeight, accountChipRow.implicitHeight)
 
-                    Avatar {
+                    Row {
+                        id: accountAvatarRow
+                        anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "Player"
-                        emphasized: true
-                        width: 48; height: 48
-                    }
+                        spacing: 16
 
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
-
-                        Txt {
-                            role: "title"
-                            text: qsTr("Default Player")
+                        Avatar {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "ARC"
+                            emphasized: true
+                            width: 48; height: 48
                         }
-                        Txt {
-                            role: "bodySmall"
-                            muted: true
-                            text: qsTr("Offline Account • Active")
-                        }
-                    }
 
-                    Item {
-                        width: 1; height: 1
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            Txt {
+                                role: "title"
+                                text: "ARC"
+                            }
+                            Txt {
+                                role: "bodySmall"
+                                muted: true
+                                text: qsTr("Microsoft Account • Active")
+                            }
+                        }
                     }
 
                     Row {
+                        id: accountChipRow
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
