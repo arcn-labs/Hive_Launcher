@@ -10,6 +10,11 @@ NativeWindow {
     id: window
     visible: true
 
+    onCloseRequested: {
+        window.saveWindowState()
+        Qt.quit()
+    }
+
     readonly property bool showWalkthrough: AppController.status === "ready" && !Preferences.walkthroughCompleted
     readonly property bool welcome: AppController.status !== "ready" || showWalkthrough
     property string page: AppController.currentPage.length > 0 ? AppController.currentPage : "home"

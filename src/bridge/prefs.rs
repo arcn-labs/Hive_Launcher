@@ -43,10 +43,11 @@ pub mod qobject {
         fn save_window_geometry(
             self: Pin<&mut Preferences>,
             screen: &QString,
-            width: i32,
-            height: i32,
+            has_position: bool,
             x: i32,
             y: i32,
+            width: i32,
+            height: i32,
             maximized: bool,
         );
 
@@ -124,19 +125,20 @@ impl qobject::Preferences {
     pub fn save_window_geometry(
         mut self: Pin<&mut Self>,
         screen: &QString,
-        width: i32,
-        height: i32,
+        has_position: bool,
         x: i32,
         y: i32,
+        width: i32,
+        height: i32,
         maximized: bool,
     ) {
         self.as_mut().set_window_screen(screen.clone());
-        self.as_mut().set_window_width(width);
-        self.as_mut().set_window_height(height);
+        self.as_mut().set_has_window_position(has_position);
         self.as_mut().set_window_x(x);
         self.as_mut().set_window_y(y);
+        self.as_mut().set_window_width(width);
+        self.as_mut().set_window_height(height);
         self.as_mut().set_window_maximized(maximized);
-        self.as_mut().set_has_window_position(true);
     }
 
     pub fn restart_walkthrough(mut self: Pin<&mut Self>) {

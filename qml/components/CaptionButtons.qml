@@ -49,7 +49,12 @@ Row {
         iconPath: "M 1 1 L 9 9 M 9 1 L 1 9"
         label: qsTr("Close")
         danger: true
-        onActivated: buttons.window.close()
+        onActivated: {
+            if (typeof buttons.window.saveWindowState === "function")
+                buttons.window.saveWindowState()
+            buttons.window.close()
+            Qt.quit()
+        }
         Component.onCompleted: buttons.window.addCaptionHole(close)
     }
 

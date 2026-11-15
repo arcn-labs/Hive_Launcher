@@ -573,9 +573,8 @@ bool NativeWindow::event(QEvent *event)
         register_qml_engine(engine);
     if (event->type() == QEvent::Close) {
         trimD3DResources(this);
-        event->accept();
         emit closeRequested();
-        return true;
+        return QQuickWindow::event(event);
     }
     if (event->type() == QEvent::Hide) {
         trimD3DResources(this);
