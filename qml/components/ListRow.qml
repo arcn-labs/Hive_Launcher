@@ -12,11 +12,12 @@ Item {
     property bool stackBelow: false
     default property alias trailing: trailingSlot.data
 
-    readonly property bool stackTrailing: stackBelow || (trailingSlot.childrenRect.width > row.width * 0.52 && row.width > 0)
+    readonly property bool stackTrailing: stackBelow
 
     implicitHeight: stackTrailing
-        ? texts.implicitHeight + trailingSlot.childrenRect.height + 34
-        : Math.max(56, texts.implicitHeight + 20, trailingSlot.childrenRect.height + 16)
+        ? texts.implicitHeight + trailingSlot.childrenRect.height + 26
+        : Math.max(54, texts.implicitHeight + 16, trailingSlot.childrenRect.height + 14)
+    height: implicitHeight
 
     Icon {
         id: icon
@@ -26,6 +27,7 @@ Item {
         path: row.iconPath
         color: Theme.surfaceContentVariant
     }
+
     Column {
         id: texts
         anchors.left: icon.visible ? icon.right : parent.left
@@ -34,6 +36,7 @@ Item {
         anchors.rightMargin: row.stackTrailing ? 0 : 16
         y: row.stackTrailing ? 12 : Math.round((row.height - height) / 2)
         spacing: 2
+
         Txt {
             width: parent.width
             text: row.title
@@ -52,11 +55,13 @@ Item {
             elide: Text.ElideNone
         }
     }
+
     Item {
         id: trailingSlot
-        anchors.left: row.stackTrailing ? texts.left : undefined
-        anchors.right: row.stackTrailing ? undefined : parent.right
-        y: row.stackTrailing ? (texts.y + texts.implicitHeight + 10) : Math.round((row.height - height) / 2)
+        anchors.right: parent.right
+        anchors.verticalCenter: row.stackTrailing ? undefined : parent.verticalCenter
+        anchors.top: row.stackTrailing ? texts.bottom : undefined
+        anchors.topMargin: 10
         width: childrenRect.width
         height: childrenRect.height
     }

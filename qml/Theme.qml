@@ -114,19 +114,21 @@ QtObject {
           : Preferences.seed === "wallpaper"
             ? (wallpaperSeed ? "wallpaper" : Tokens.data.themes.bloom.defaultSeed)
             : (bloomSeeds[Preferences.seed] ? Preferences.seed : Tokens.data.themes.bloom.defaultSeed)
-    readonly property var seedColors: seed === "artwork"
-        ? artworkSeed
-        : (seed === "phone" || seed.startsWith("phone:"))
-          ? activePhoneSeed
-          : (seed === "wallpaper" ? wallpaperSeed : bloomSeeds[seed])
+    readonly property var seedColors: {
+        if (seed === "artwork" && artworkSeed) return artworkSeed
+        if ((seed === "phone" || seed.startsWith("phone:")) && activePhoneSeed) return activePhoneSeed
+        if (seed === "wallpaper" && wallpaperSeed) return wallpaperSeed
+        if (bloomSeeds[seed]) return bloomSeeds[seed]
+        return bloomSeeds[Tokens.data.themes.bloom.defaultSeed]
+    }
     readonly property var palette: hive
         ? Tokens.data.themes.hive.variants[dark ? "comb" : "wax"]
         : (graphite
             ? Tokens.data.themes.graphite.variants[dark ? "slate" : "paper"]
             : (fluent
                 ? Tokens.data.themes.fluent.variants[dark ? "dark" : "light"]
-                : seedColors[dark ? "dark" : "light"]))
-    readonly property var status: graphite || hive || fluent ? palette : Tokens.data.themes.bloom.status[dark ? "dark" : "light"]
+                : (seedColors ? seedColors[dark ? "dark" : "light"] : bloomSeeds[Tokens.data.themes.bloom.defaultSeed][dark ? "dark" : "light"])))
+    readonly property var status: (graphite || hive || fluent ? palette : (Tokens.data.themes.bloom.status ? Tokens.data.themes.bloom.status[dark ? "dark" : "light"] : null)) || Tokens.data.themes.bloom.status[dark ? "dark" : "light"]
 
     // ---- Color roles ----
     readonly property color primary: fluent && systemAccent ? systemAccent[dark ? "dark" : "light"] : palette.primary
@@ -150,9 +152,9 @@ QtObject {
     readonly property color outlineVariant: amoled ? "#22242C" : palette.outlineVariant
     // Success never gets its own (green) color: it uses the theme's ink.
     readonly property color success: primary
-    readonly property color warning: status.warning
-    readonly property color error: status.error
-    readonly property color errorContent: status.onError
+    readonly property color warning: (status && status.warning) || (dark ? "#F2C14E" : "#7D5200")
+    readonly property color error: (status && status.error) || (dark ? "#FFB4AB" : "#BA1A1A")
+    readonly property color errorContent: (status && status.onError) || (dark ? "#690005" : "#FFFFFF")
     // A quiet error surface (the "sharing your screen" pill): the error hue
     // over the surface, with the surface's own ink so text stays readable.
     readonly property color errorContainer: Qt.tint(surfaceContainerHigh, Qt.rgba(error.r, error.g, error.b, dark ? 0.22 : 0.14))
@@ -259,7 +261,7 @@ QtObject {
     readonly property color layerStroke: dark ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.059)
     // Hive: the honey halo around a primary control on hover.
     readonly property color glow: Qt.rgba(primary.r, primary.g, primary.b, dark ? 0.30 : 0.22)
-    readonly property color buttonShadow: graphite ? palette.buttonShadow : "transparent"
+    readonly property color buttonShadow: graphite ? (dark ? "#26272A" : "#D5CFC2") : "transparent"
     readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.32)
 
     // ---- Shape ----

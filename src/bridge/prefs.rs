@@ -78,10 +78,13 @@ pub struct PreferencesRust {
 
 impl Default for PreferencesRust {
     fn default() -> Self {
+        let theme = std::env::var("NECTAR_THEME").unwrap_or_else(|_| "bloom".to_string());
+        let seed = std::env::var("NECTAR_SEED").unwrap_or_else(|_| "wallpaper".to_string());
+        let color_mode = std::env::var("NECTAR_COLOR_MODE").unwrap_or_else(|_| "system".to_string());
         Self {
-            theme: QString::from("hive"),
-            seed: QString::from("honey"),
-            color_mode: QString::from("dark"),
+            theme: QString::from(theme.as_str()),
+            seed: QString::from(seed.as_str()),
+            color_mode: QString::from(color_mode.as_str()),
             amoled: false,
             backdrop: false,
             comb_motion: true,

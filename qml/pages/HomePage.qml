@@ -60,7 +60,7 @@ Item {
                 width: parent.width
                 padding: 24
                 clip: true
-                implicitHeight: heroContentCol.implicitHeight + padding * 2
+                height: heroContentCol.implicitHeight + padding * 2
 
                 // Full-bleed Hive honeycomb backdrop
                 HiveBackdrop {

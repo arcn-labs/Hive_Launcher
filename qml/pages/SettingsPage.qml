@@ -128,7 +128,7 @@ Item {
 
         Column {
             id: column
-            width: Math.min(840, contentFlickable.width - Theme.contentPadding * 2)
+            width: Math.min(680, contentFlickable.width - Theme.contentPadding * 2)
             anchors.horizontalCenter: parent.horizontalCenter
             y: Theme.contentPadding
             spacing: Theme.gutter
@@ -167,13 +167,12 @@ Item {
                             title: qsTr("Theme")
                             Segmented {
                                 options: [
-                                    { value: "hive", label: qsTr("Hive") },
                                     { value: "bloom", label: qsTr("Bloom") },
                                     { value: "glass", label: qsTr("Glass") },
-                                    { value: "graphite", label: qsTr("Graphite") },
-                                    { value: "fluent", label: qsTr("Fluent") }
+                                    { value: "hive", label: qsTr("Hive") },
+                                    { value: "graphite", label: qsTr("Graphite") }
                                 ]
-                                value: Theme.hive ? "hive" : (Theme.glass ? "glass" : Preferences.theme)
+                                value: Preferences.theme
                                 onPicked: (value) => Preferences.theme = value
                             }
                         }
@@ -196,84 +195,146 @@ Item {
                             }
                         }
 
-                        Divider { width: parent.width }
-
-                        // App UI Scale
-                        ListRow {
-                            width: parent.width
-                            iconPath: Icons.window
-                            title: qsTr("App size")
-                            description: qsTr("Adjust text and interface scale. Takes effect on restart.")
-                            Segmented {
-                                options: [
-                                    { value: 100, label: "100%" },
-                                    { value: 110, label: "110%" },
-                                    { value: 125, label: "125%" },
-                                    { value: 150, label: "150%" }
-                                ]
-                                value: Preferences.uiScale
-                                onPicked: (value) => Preferences.uiScale = value
-                            }
-                        }
-
-                        // Color Palettes (Accent seeds)
-                        Divider { width: parent.width }
+                        // Color Palettes (Bloom & Glass)
+                        Divider { width: parent.width; visible: !Theme.graphite && !Theme.hive }
                         ListRow {
                             id: colorRow
                             width: parent.width
+                            visible: !Theme.graphite && !Theme.hive
+                            stackBelow: true
                             iconPath: Icons.colorSwatch
-                            title: qsTr("Palette Accent")
-                            description: Theme.hive ? qsTr("Signature honey theme. Palette accent applies to Bloom and Glass themes.")
-                                : (Theme.graphite ? qsTr("Monochrome slate theme. Palette accent applies to Bloom and Glass themes.")
-                                : (Theme.fluent ? qsTr("Fluent follows system accent colors.")
-                                : qsTr("Dynamic seed color palette for surfaces, cards, and buttons.")))
+                            title: qsTr("Color")
 
-                            Row {
+                            Column {
+                                id: colorControl
+                                width: Math.max(swatchesRow.implicitWidth, phonePillsRow.implicitWidth)
                                 spacing: 8
 
-                                // Wallpaper swatch
-                                Rectangle {
-                                    id: wallpaperSwatch
-                                    readonly property bool selected: Preferences.seed === "wallpaper"
-                                    width: 28; height: 28; radius: 14
-                                    color: Theme.wallpaperSeed && Theme.wallpaperSeed[Theme.dark ? "dark" : "light"]
-                                        ? Theme.wallpaperSeed[Theme.dark ? "dark" : "light"].primary : Theme.surfaceContainerHighest
-                                    border.width: selected ? 2 : 0
-                                    border.color: Theme.primary
+                                Row {
+                                    id: swatchesRow
+                                    anchors.right: colorRow.stackTrailing ? undefined : parent.right
+                                    spacing: 8
 
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        width: 14; height: 14
-                                        stroke: 2
-                                        path: Icons.photo
-                                        color: wallpaperSwatch.selected ? "white" : Theme.surfaceContent
-                                    }
-                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: Preferences.seed = "wallpaper" }
-                                }
-
-                                // Preset seeds (Honey, Sage, Lavender, Ocean, etc.)
-                                Repeater {
-                                    model: Object.keys(Tokens.data.themes.bloom.seeds)
-                                    delegate: Rectangle {
-                                        id: swatch
-                                        required property string modelData
-                                        readonly property bool selected: Preferences.seed === modelData
+                                    // Wallpaper swatch
+                                    Rectangle {
+                                        id: wallpaperSwatch
+                                        readonly property bool selected: Preferences.seed === "wallpaper"
+                                        readonly property var wallpaperPalette: Theme.wallpaperSeed
+                                            ? Theme.wallpaperSeed[Theme.dark ? "dark" : "light"]
+                                            : (Tokens.data.themes.bloom.seeds["honey"] ? Tokens.data.themes.bloom.seeds["honey"][Theme.dark ? "dark" : "light"] : null)
                                         width: 28; height: 28; radius: 14
-                                        color: Tokens.data.themes.bloom.seeds[modelData].seed
-                                        border.width: selected ? 2 : 0
-                                        border.color: Theme.primary
+                                        activeFocusOnTab: true
+                                        color: wallpaperPalette ? wallpaperPalette.primary : Theme.surfaceContainerHighest
+                                        border.width: selected || Theme.focusVisible(wallpaperSwatch) ? 2 : 0
+                                        border.color: Theme.focusVisible(wallpaperSwatch) ? Theme.primary : Theme.surfaceContent
 
                                         Icon {
                                             anchors.centerIn: parent
                                             width: 14; height: 14
                                             stroke: 2
-                                            path: Icons.check
-                                            color: "white"
-                                            visible: swatch.selected
+                                            path: Icons.photo
+                                            color: wallpaperSwatch.wallpaperPalette ? wallpaperSwatch.wallpaperPalette.onPrimary : Theme.surfaceContent
                                         }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: Preferences.seed = swatch.modelData }
+                                        TapHandler { onTapped: Preferences.seed = "wallpaper" }
+                                    }
+
+                                    // Preset seeds (Black, Honey, Lavender, Ocean, Sage)
+                                    Repeater {
+                                        model: Object.keys(Tokens.data.themes.bloom.seeds)
+                                        delegate: Rectangle {
+                                            id: swatch
+                                            required property string modelData
+                                            readonly property bool selected: Preferences.seed === modelData
+                                            width: 28; height: 28; radius: 14
+                                            activeFocusOnTab: true
+                                            color: Tokens.data.themes.bloom.seeds[modelData].seed
+                                            border.width: selected || Theme.focusVisible(swatch) ? 2 : 0
+                                            border.color: Theme.focusVisible(swatch) ? Theme.primary : Theme.surfaceContent
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                width: 14; height: 14
+                                                stroke: 2
+                                                path: Icons.check
+                                                color: "white"
+                                                visible: swatch.selected
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: Preferences.seed = swatch.modelData }
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    id: phonePillsRow
+                                    anchors.right: colorRow.stackTrailing ? undefined : parent.right
+                                    spacing: 8
+
+                                    // Media artwork pill
+                                    Rectangle {
+                                        id: artworkSeedPill
+                                        readonly property bool selected: Preferences.seed === "artwork"
+                                        height: 28
+                                        width: artworkSeedRow.implicitWidth + 18
+                                        radius: 14
+                                        color: selected ? Theme.primaryContainer : (artworkHover.hovered ? Theme.surfaceContainerHigh : "transparent")
+                                        border.width: 1
+                                        border.color: selected ? Theme.primary : Theme.cardBorder
+
+                                        Row {
+                                            id: artworkSeedRow
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            Icon {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 13; height: 13
+                                                path: Icons.music
+                                                color: artworkSeedPill.selected ? Theme.primaryContainerContent : Theme.surfaceContent
+                                            }
+                                            Txt {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                role: "caption"
+                                                weight: artworkSeedPill.selected ? 600 : 400
+                                                text: qsTr("Media artwork")
+                                                color: artworkSeedPill.selected ? Theme.primaryContainerContent : Theme.surfaceContent
+                                            }
+                                        }
+                                        HoverHandler { id: artworkHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: Preferences.seed = "artwork" }
+                                    }
+
+                                    // Wallpaper colors pill
+                                    Rectangle {
+                                        id: wallpaperColorsPill
+                                        readonly property bool selected: Preferences.seed === "wallpaper"
+                                        height: 28
+                                        width: wallpaperColorsRow.implicitWidth + 18
+                                        radius: 14
+                                        color: selected ? Theme.primaryContainer : (wallHover.hovered ? Theme.surfaceContainerHigh : "transparent")
+                                        border.width: 1
+                                        border.color: selected ? Theme.primary : Theme.cardBorder
+
+                                        Row {
+                                            id: wallpaperColorsRow
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            Icon {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 13; height: 13
+                                                path: Icons.sparkle
+                                                color: wallpaperColorsPill.selected ? Theme.primaryContainerContent : Theme.surfaceContent
+                                            }
+                                            Txt {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                role: "caption"
+                                                weight: wallpaperColorsPill.selected ? 600 : 400
+                                                text: qsTr("My phone's colors")
+                                                color: wallpaperColorsPill.selected ? Theme.primaryContainerContent : Theme.surfaceContent
+                                            }
+                                        }
+                                        HoverHandler { id: wallHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: Preferences.seed = "wallpaper" }
                                     }
                                 }
                             }
