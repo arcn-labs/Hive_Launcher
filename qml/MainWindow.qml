@@ -938,16 +938,8 @@ NativeWindow {
                     }
                     if (!pageLoader.firstLoadDone || Theme.reduceMotion) {
                         pageLoader.firstLoadDone = true
-                        pageLoader.opacity = 1.0
-                        pageSlide.y = 0
-                        pageScale.xScale = 1.0
-                        pageScale.yScale = 1.0
                     } else {
-                        pageLoader.opacity = 0.35
-                        pageSlide.y = 10
-                        pageScale.xScale = 0.985
-                        pageScale.yScale = 0.985
-                        Qt.callLater(() => pageEnterAnim.restart())
+                        pageEnterAnim.restart()
                     }
                 }
             }
@@ -1164,6 +1156,7 @@ NativeWindow {
         window: window
         anchors.top: parent.top
         anchors.right: parent.right
+        anchors.rightMargin: captionButtons.isModern ? 14 : 0
     }
 
     Loader {

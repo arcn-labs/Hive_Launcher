@@ -3,21 +3,19 @@ import QtQuick
 import QtQuick.Shapes
 import app.nectar
 
-// Minimize, maximize/restore and close, drawn like Windows 11's own on Windows
-// (Segoe Fluent Icons, or Segoe MDL2 Assets on Windows 10) and with crisp vector strokes on Linux where that font
-// isn't installed. The maximize button is registered with the window so Windows
-// shows Snap Layouts when hovering it.
+// Minimize, maximize/restore and close buttons.
+// Supports "modern" (Modrinth-style floating circular discs with coral-pink close)
+// and "classic" (Windows 11 edge-to-edge tall rectangles).
 Row {
     id: buttons
     required property NativeWindow window
     readonly property bool maximized: window.visibility === Window.Maximized
+    readonly property bool isModern: Preferences.windowControlsStyle !== "classic"
 
     visible: Qt.platform.os !== "osx"
     width: visible ? implicitWidth : 0
-
-    // As tall as the top bar, like Windows 11's tall title bars, so the glyphs
-    // line up with the page title and the logo.
     height: Theme.topBarHeight
+    spacing: isModern ? 4 : 0
     z: 1000
 
     CaptionButton {
@@ -35,12 +33,15 @@ Row {
                   ? "M 1 3 L 7 3 L 7 9 L 1 9 Z M 3 3 L 3 1 L 9 1 L 9 7 L 7 7"
                   : "M 1 1 L 9 1 L 9 9 L 1 9 Z"
         label: buttons.maximized ? qsTr("Restore") : qsTr("Maximize")
-        // Mouse input for this button goes through Windows (Snap Layouts) on Windows.
-        nativeInput: Qt.platform.os === "windows"
+        // Mouse input for this button goes through Windows (Snap Layouts) on Windows in classic mode.
+        nativeInput: Qt.platform.os === "windows" && !buttons.isModern
         nativeHovered: buttons.window.maximizeHovered
         nativePressed: buttons.window.maximizePressed
         onActivated: buttons.window.toggleMaximized()
-        Component.onCompleted: buttons.window.maximizeButton = maximize
+        Component.onCompleted: {
+            buttons.window.maximizeButton = maximize
+            buttons.window.addCaptionHole(maximize)
+        }
     }
     CaptionButton {
         id: close
@@ -65,7 +66,7 @@ Row {
         readonly property bool pressed: nativeInput ? nativePressed : tap.pressed
         signal activated
 
-        width: 46
+        width: buttons.isModern ? 34 : 46
         height: buttons.height
         activeFocusOnTab: true
 
@@ -79,51 +80,83 @@ Row {
             }
         }
 
-        // Windows' close button turns red on hover in every theme.
-        readonly property color dangerColor: "#C42B1C"
-        Rectangle {
-            anchors.fill: parent
-            color: button.danger && (button.hovered || button.pressed)
-                   ? (button.pressed ? Qt.lighter(button.dangerColor, 1.15) : button.dangerColor)
-                   : Theme.surfaceContent
-            opacity: button.danger && (button.hovered || button.pressed) ? 1
-                     : (button.pressed ? 0.12 : (button.hovered ? 0.07 : 0))
-            Behavior on opacity { NumberAnimation { duration: Theme.fadeFast } }
+        readonly property color dangerColor: buttons.isModern
+            ? (button.pressed ? "#E04860" : "#FF5875")
+            : (button.pressed ? Qt.lighter("#C42B1C", 1.15) : "#C42B1C")
+
+        readonly property color iconColor: {
+            if (button.danger && (button.hovered || button.pressed)) {
+                return buttons.isModern ? "#111116" : "#FFFFFF"
+            }
+            return Theme.surfaceContent
         }
+
+        // Circular disc (Modern) or rectangular fill (Classic)
+        Rectangle {
+            id: disc
+            anchors.centerIn: parent
+            width: buttons.isModern ? 30 : parent.width
+            height: buttons.isModern ? 30 : parent.height
+            radius: buttons.isModern ? 15 : 0
+
+            color: button.danger && (button.hovered || button.pressed)
+                   ? button.dangerColor
+                   : Theme.surfaceContent
+            opacity: {
+                if (button.danger && (button.hovered || button.pressed)) {
+                    return 1.0
+                }
+                if (buttons.isModern) {
+                    return button.pressed ? 0.18 : (button.hovered ? 0.10 : 0)
+                }
+                return button.pressed ? 0.12 : (button.hovered ? 0.07 : 0)
+            }
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeFast } }
+            Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+        }
+
+        // Text glyph for Classic Windows
         Text {
             anchors.centerIn: parent
-            visible: Qt.platform.os === "windows"
+            visible: Qt.platform.os === "windows" && !buttons.isModern
             text: button.glyph
             font.family: Theme.captionIconFont
             font.pixelSize: 10
-            color: button.danger && (button.hovered || button.pressed) ? "#FFFFFF" : Theme.surfaceContent
+            color: button.iconColor
             opacity: buttons.window.active || button.hovered ? 1 : 0.45
         }
+
+        // Crisp vector shape (Modern style on all platforms, or Classic on Linux/macOS)
         Shape {
             anchors.centerIn: parent
-            visible: Qt.platform.os !== "windows"
+            visible: buttons.isModern || Qt.platform.os !== "windows"
             width: 10
             height: 10
-            opacity: buttons.window.active || button.hovered ? 1 : 0.45
+            opacity: buttons.window.active || button.hovered ? (buttons.isModern && !button.hovered ? 0.80 : 1.0) : 0.45
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
-                strokeColor: button.danger && (button.hovered || button.pressed) ? "#FFFFFF" : Theme.surfaceContent
-                strokeWidth: 1.25
+                strokeColor: button.iconColor
+                strokeWidth: buttons.isModern ? 1.4 : 1.25
                 fillColor: "transparent"
                 capStyle: ShapePath.RoundCap
                 joinStyle: ShapePath.RoundJoin
                 PathSvg { path: button.iconPath }
             }
         }
+
+        // Focus ring
         Rectangle {
-            anchors.fill: parent
-            anchors.margins: 2
+            anchors.centerIn: parent
+            width: buttons.isModern ? 32 : parent.width - 4
+            height: buttons.isModern ? 32 : parent.height - 4
+            radius: buttons.isModern ? 16 : 0
             color: "transparent"
             border.width: 2
             border.color: Theme.primary
             visible: Theme.focusVisible(button)
         }
-        HoverHandler { id: hover; enabled: !button.nativeInput }
+
+        HoverHandler { id: hover; enabled: !button.nativeInput; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: tap; enabled: !button.nativeInput; onTapped: button.activated() }
     }
 }

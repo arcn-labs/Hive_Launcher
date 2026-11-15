@@ -31,5 +31,6 @@ pub mod ffi {
         fn install_translator(dir: &str, language: &str) -> bool;
         fn system_ui_languages() -> Vec<String>;
         fn translate(context: &str, text: &str) -> String;
+        fn decode_image(bytes: &[u8]) -> Vec<u8>;
     }
 }

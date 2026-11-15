@@ -69,6 +69,9 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         label: bar.title
         checked: bar.checked
-        onToggled: (on) => bar.toggled(on)
+        onToggled: (on) => {
+            bar.checked = on
+            bar.toggled(on)
+        }
     }
 }

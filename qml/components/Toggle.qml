@@ -10,6 +10,14 @@ FocusScope {
     property string label
     signal toggled(bool checked)
 
+    function toggle() {
+        const next = !checked
+        toggled(next)
+        if (checked !== next) {
+            checked = next
+        }
+    }
+
     implicitWidth: Theme.fluent ? 40 : 46
     implicitHeight: Theme.fluent ? 20 : 28
     activeFocusOnTab: true
@@ -19,10 +27,10 @@ FocusScope {
     Accessible.name: label
     Accessible.checkable: true
     Accessible.checked: checked
-    Accessible.onToggleAction: toggle.toggled(!toggle.checked)
+    Accessible.onToggleAction: toggle.toggle()
     Keys.onPressed: (event) => {
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            toggle.toggled(!toggle.checked)
+            toggle.toggle()
             event.accepted = true
         }
     }
@@ -122,7 +130,11 @@ FocusScope {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
+        preventStealing: pressed
         cursorShape: Theme.controlCursor
-        onClicked: toggle.toggled(!toggle.checked)
+        onClicked: {
+            toggle.forceActiveFocus(Qt.MouseFocusReason)
+            toggle.toggle()
+        }
     }
 }

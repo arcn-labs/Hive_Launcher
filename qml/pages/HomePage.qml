@@ -227,18 +227,22 @@ Item {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
                                 role: "caption"
-                                text: qsTr("6 GB / 16 GB")
+                                text: qsTr("%1 GB / 16 GB").arg(homeRamSlider.value)
                             }
                         }
 
                         ValueSlider {
+                            id: homeRamSlider
                             width: parent.width
                             from: 2
                             to: 16
                             step: 1
-                            value: 6
+                            value: Math.max(2, Math.min(16, Math.round(Preferences.allocatedRamMb / 1024)))
                             label: qsTr("Allocated RAM")
                             valueText: qsTr("%1 GB").arg(value)
+                            onMoved: (v) => {
+                                Preferences.allocatedRamMb = v * 1024
+                            }
                         }
                     }
                 }

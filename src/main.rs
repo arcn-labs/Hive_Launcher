@@ -5,6 +5,7 @@ mod bridge;
 mod i18n;
 mod mark;
 mod palette;
+pub mod wallpaper;
 
 use std::process::ExitCode;
 use cxx_qt_lib::{QQmlApplicationEngine, QString, QUrl};

@@ -30,8 +30,11 @@ FocusScope {
 
     function stepped(next) {
         const clamped = Math.max(from, Math.min(to, Math.round(next / step) * step))
-        if (clamped !== value)
+        if (clamped !== value) {
             moved(clamped)
+            if (clamped !== value)
+                value = clamped
+        }
     }
 
     Keys.onPressed: (event) => {
@@ -113,10 +116,12 @@ FocusScope {
         id: drag
         anchors.fill: parent
         anchors.margins: -4
+        preventStealing: pressed
         enabled: slider.enabled
         hoverEnabled: true
         cursorShape: Theme.controlCursor
         function valueAt(x) {
+            if (slider.width <= 0) return slider.from
             const f = Math.max(0, Math.min(1, (x - 4) / slider.width))
             return slider.from + f * (slider.to - slider.from)
         }

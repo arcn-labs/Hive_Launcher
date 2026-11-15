@@ -57,7 +57,12 @@ pub mod qobject {
         #[qproperty(bool, is_launching)]
         #[qproperty(QString, launch_status)]
         #[qproperty(f32, launch_progress)]
+        #[qproperty(QString, wallpaper_colors)]
         type AppController = super::AppControllerRust;
+
+        #[qinvokable]
+        #[cxx_name = "refreshWallpaperColors"]
+        fn refresh_wallpaper_colors(self: Pin<&mut AppController>);
 
         #[qinvokable]
         fn clear_highlight(self: Pin<&mut AppController>);
@@ -198,10 +203,12 @@ pub struct AppControllerRust {
     pub is_launching: bool,
     pub launch_status: QString,
     pub launch_progress: f32,
+    pub wallpaper_colors: QString,
 }
 
 impl Default for AppControllerRust {
     fn default() -> Self {
+        let wallpaper_json = crate::wallpaper::scheme_json().unwrap_or_default();
         Self {
             status: QString::from("ready"),
             error: QString::from(""),
@@ -242,12 +249,19 @@ impl Default for AppControllerRust {
             is_launching: false,
             launch_status: QString::from("Ready to play"),
             launch_progress: 0.0,
+            wallpaper_colors: QString::from(wallpaper_json.as_str()),
         }
     }
 }
 
 impl cxx_qt::Initialize for qobject::AppController {
-    fn initialize(self: Pin<&mut Self>) {}
+    fn initialize(mut self: Pin<&mut Self>) {
+        if self.wallpaper_colors().is_empty() {
+            if let Some(json) = crate::wallpaper::scheme_json() {
+                self.as_mut().set_wallpaper_colors(QString::from(json.as_str()));
+            }
+        }
+    }
 }
 
 impl qobject::AppController {
@@ -308,5 +322,11 @@ impl qobject::AppController {
         self.as_mut().set_is_launching(true);
         self.as_mut().set_launch_status(QString::from("Launching Minecraft..."));
         self.as_mut().set_launch_progress(1.0);
+    }
+
+    pub fn refresh_wallpaper_colors(mut self: Pin<&mut Self>) {
+        if let Some(json) = crate::wallpaper::scheme_json() {
+            self.as_mut().set_wallpaper_colors(QString::from(json.as_str()));
+        }
     }
 }

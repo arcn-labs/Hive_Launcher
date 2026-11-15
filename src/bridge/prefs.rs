@@ -34,6 +34,9 @@ pub mod qobject {
         #[qproperty(i32, allocated_ram_mb)]
         #[qproperty(QString, java_path)]
         #[qproperty(i32, ui_scale)]
+        #[qproperty(bool, discord_rpc)]
+        #[qproperty(bool, hide_on_launch)]
+        #[qproperty(QString, window_controls_style)]
         type Preferences = super::PreferencesRust;
 
         #[qinvokable]
@@ -74,6 +77,9 @@ pub struct PreferencesRust {
     pub allocated_ram_mb: i32,
     pub java_path: QString,
     pub ui_scale: i32,
+    pub discord_rpc: bool,
+    pub hide_on_launch: bool,
+    pub window_controls_style: QString,
 }
 
 impl Default for PreferencesRust {
@@ -81,6 +87,7 @@ impl Default for PreferencesRust {
         let theme = std::env::var("NECTAR_THEME").unwrap_or_else(|_| "bloom".to_string());
         let seed = std::env::var("NECTAR_SEED").unwrap_or_else(|_| "wallpaper".to_string());
         let color_mode = std::env::var("NECTAR_COLOR_MODE").unwrap_or_else(|_| "system".to_string());
+        let window_controls_style = std::env::var("NECTAR_WINDOW_CONTROLS_STYLE").unwrap_or_else(|_| "modern".to_string());
         Self {
             theme: QString::from(theme.as_str()),
             seed: QString::from(seed.as_str()),
@@ -97,9 +104,12 @@ impl Default for PreferencesRust {
             window_maximized: false,
             window_screen: QString::from(""),
             command_palette_hotkey: QString::from("Ctrl+K"),
-            allocated_ram_mb: 4096,
+            allocated_ram_mb: 6144,
             java_path: QString::from(""),
             ui_scale: 100,
+            discord_rpc: true,
+            hide_on_launch: false,
+            window_controls_style: QString::from(window_controls_style.as_str()),
         }
     }
 }

@@ -48,10 +48,10 @@ Rectangle {
             ? Theme.surfaceContent
             : Theme.fluent ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.084) : "#FFFFFF")
             : (Theme.glass
-                ? Qt.tint(Qt.rgba(1, 1, 1, Theme.dark ? 0.16 : 0.78), Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, Theme.dark ? 0.24 : 0.14))
+                ? Qt.tint(Qt.rgba(1, 1, 1, Theme.dark ? 0.32 : 0.78), Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, Theme.dark ? 0.24 : 0.14))
                 : (Theme.hive ? Theme.primaryContainer : Theme.surface))
         border.width: Theme.glass || Theme.fluent ? 1 : 0
-        border.color: Theme.fluent ? Theme.controlStroke : Qt.rgba(1, 1, 1, Theme.dark ? 0.28 : 0.85)
+        border.color: Theme.fluent ? Theme.controlStroke : Qt.rgba(1, 1, 1, Theme.dark ? 0.35 : 0.85)
         // Fluent: an accent pill under the selected label.
         Rectangle {
             visible: Theme.fluent
