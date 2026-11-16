@@ -113,8 +113,24 @@ void show_main_window()
                     const char *pageName = std::getenv("NECTAR_SCREENSHOT_PAGE");
                     QString page = pageName ? QString::fromUtf8(pageName) : QStringLiteral("home");
                     QString outPath = QString::fromUtf8(shotPath);
+                    int delayMs = 1500;
+                    if (const char *envDelay = std::getenv("NECTAR_SCREENSHOT_DELAY_MS")) {
+                        int parsed = std::atoi(envDelay);
+                        if (parsed > 0) delayMs = parsed;
+                    }
                     win->setProperty("page", page);
-                    QTimer::singleShot(1000, [win, outPath]() {
+                    if (page.startsWith(QStringLiteral("wizard-step"))) {
+                        int stepNum = page.mid(11).toInt();
+                        QTimer::singleShot(300, [win, stepNum]() {
+                            if (auto *loader = win->findChild<QObject*>(QStringLiteral("walkthroughLoader"))) {
+                                QObject *item = loader->property("item").value<QObject*>();
+                                if (item) {
+                                    item->setProperty("step", stepNum);
+                                }
+                            }
+                        });
+                    }
+                    QTimer::singleShot(delayMs, [win, outPath]() {
                         const QImage img = win->grabWindow();
                         img.save(outPath);
                         QCoreApplication::quit();

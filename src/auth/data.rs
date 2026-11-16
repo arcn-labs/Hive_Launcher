@@ -50,11 +50,11 @@ impl MinecraftAccount {
 
     pub fn avatar_url(&self) -> String {
         if let Some(ref skin) = self.skin_url {
-            if !skin.is_empty() {
+            if !skin.is_empty() && !skin.contains("textures.minecraft.net") {
                 return skin.clone();
             }
         }
-        format!("https://minotar.net/avatar/{}/64.png", self.username)
+        format!("https://minotar.net/helm/{}/64.png", self.username)
     }
 }
 

@@ -236,12 +236,7 @@ pub async fn account_from_msa_token(
     on_progress("Loading player profile...", 5, AUTH_STEPS);
     let profile = minecraft_profile(client, &minecraft_token.access_token).await?;
 
-    let skin_url = profile
-        .skins
-        .iter()
-        .find(|s| s.state == "ACTIVE")
-        .map(|s| s.url.clone())
-        .unwrap_or_else(|| format!("https://minotar.net/avatar/{}/64.png", profile.name));
+    let skin_url = format!("https://minotar.net/helm/{}/64.png", profile.name);
 
     let account_id = profile.id.unwrap_or_else(Uuid::new_v4);
 

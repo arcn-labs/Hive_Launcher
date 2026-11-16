@@ -2,7 +2,7 @@
 import QtQuick
 import app.nectar
 
-// A round device or app badge: an icon, or the first letter of a name.
+// A circular-square (squircle) device or player avatar badge.
 Rectangle {
     id: avatar
     property string name
@@ -15,25 +15,25 @@ Rectangle {
 
     implicitWidth: 36
     implicitHeight: 36
-    radius: Theme.graphite ? Theme.radiusSm : width / 2
+    radius: Theme.graphite ? Theme.radiusSm : Math.max(Theme.radiusSm, Math.round(width * 0.22))
     color: Theme.graphite ? "transparent"
          : tinted ? Qt.hsla(hue, 0.42, Theme.dark ? 0.28 : 0.86, 1)
          : (emphasized ? Theme.primaryContainer : Theme.surfaceContainerHighest)
-    border.width: Theme.graphite ? 1 : 0
-    border.color: Theme.outlineVariant
+    border.width: 1
+    border.color: Theme.graphite ? Theme.outlineVariant : (Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.08))
 
     readonly property color ink: Theme.graphite ? Theme.surfaceContent
                                : tinted ? Qt.hsla(hue, 0.55, Theme.dark ? 0.85 : 0.25, 1)
                                : (emphasized ? Theme.primaryContainerContent : Theme.surfaceContentVariant)
 
-    Image {
+    RoundedImage {
         id: skinImage
         visible: avatar.imageSource.length > 0 && status === Image.Ready
         anchors.fill: parent
         anchors.margins: 1
         source: avatar.imageSource
-        fillMode: Image.PreserveAspectFit
-        mipmap: true
+        radius: Math.max(2, avatar.radius - 1)
+        fillMode: Image.PreserveAspectCrop
     }
 
     Icon {

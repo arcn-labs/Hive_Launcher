@@ -43,7 +43,7 @@ pub fn validate_offline_username(username: &str) -> AuthResult<()> {
 /// Creates a new offline `MinecraftAccount`.
 pub fn offline_account(username: String) -> MinecraftAccount {
     let id = offline_uuid(&username);
-    let skin_url = format!("https://minotar.net/avatar/{username}/64.png");
+    let skin_url = format!("https://minotar.net/helm/{username}/64.png");
     MinecraftAccount {
         id,
         username,

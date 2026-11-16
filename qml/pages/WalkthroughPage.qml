@@ -501,27 +501,27 @@ FocusScope {
                                     spacing: 14
                                     visible: step2Layout.accountMode === "offline"
 
-                                    RowLayout {
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        spacing: 16
+                                        spacing: 8
 
-                                        Avatar {
-                                            id: offlineAvatar
-                                            width: 56; height: 56
-                                            name: offlineUsernameInput.text.trim().length > 0 ? offlineUsernameInput.text.trim() : "Player"
-                                            imageSource: offlineUsernameInput.text.trim().length > 0
-                                                ? "https://minotar.net/avatar/" + offlineUsernameInput.text.trim() + "/64.png"
-                                                : ""
+                                        Txt {
+                                            text: qsTr("Player Username")
+                                            role: "label"
+                                            weight: 600
                                         }
 
-                                        ColumnLayout {
+                                        RowLayout {
                                             Layout.fillWidth: true
-                                            spacing: 6
+                                            spacing: 12
 
-                                            Txt {
-                                                text: qsTr("Player Username")
-                                                role: "label"
-                                                weight: 600
+                                            Avatar {
+                                                id: offlineAvatar
+                                                width: 42; height: 42
+                                                name: offlineUsernameInput.text.trim().length > 0 ? offlineUsernameInput.text.trim() : "Player"
+                                                imageSource: offlineUsernameInput.text.trim().length > 0
+                                                    ? "https://minotar.net/helm/" + offlineUsernameInput.text.trim() + "/64.png"
+                                                    : ""
                                             }
 
                                             Rectangle {
@@ -1168,7 +1168,7 @@ FocusScope {
                                                 name: AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve"
                                                 imageSource: AppController.activeAccountAvatar.length > 0
                                                     ? AppController.activeAccountAvatar
-                                                    : "https://minotar.net/avatar/" + (AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve") + "/64.png"
+                                                    : "https://minotar.net/helm/" + (AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve") + "/64.png"
                                             }
                                             ColumnLayout {
                                                 Layout.fillWidth: true

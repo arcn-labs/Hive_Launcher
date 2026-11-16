@@ -325,7 +325,7 @@ impl Default for AppControllerRust {
             launch_progress: 0.0,
             wallpaper_colors: QString::from(wallpaper_json.as_str()),
             active_account_name: QString::from("Steve"),
-            active_account_avatar: QString::from("https://minotar.net/avatar/Steve/64.png"),
+            active_account_avatar: QString::from("https://minotar.net/helm/Steve/64.png"),
             active_account_kind: QString::from("offline"),
             auth_status: QString::from("idle"),
             accounts_json: QString::from("[]"),

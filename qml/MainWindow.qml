@@ -966,6 +966,7 @@ NativeWindow {
 
     Loader {
         id: walkthroughLoader
+        objectName: "walkthroughLoader"
         anchors.fill: parent
         active: window.showWalkthrough
         source: active ? "qrc:/qt/qml/app/nectar/qml/pages/WalkthroughPage.qml" : ""

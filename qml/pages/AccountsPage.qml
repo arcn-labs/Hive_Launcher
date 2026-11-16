@@ -146,7 +146,7 @@ Item {
                                 width: 44; height: 44
                                 name: offlineInput.text.trim().length > 0 ? offlineInput.text.trim() : "Player"
                                 imageSource: offlineInput.text.trim().length > 0
-                                    ? "https://minotar.net/avatar/" + offlineInput.text.trim() + "/64.png"
+                                    ? "https://minotar.net/helm/" + offlineInput.text.trim() + "/64.png"
                                     : ""
                             }
 
