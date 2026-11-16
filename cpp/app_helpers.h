@@ -48,6 +48,9 @@ void show_main_window();
 // so items dragged out of the Shelf can be dropped into Explorer or any app.
 bool start_external_drag(rust::Str file_path, rust::Str text_fallback);
 
+// Copies text to system clipboard on Qt GUI thread
+bool copy_text_to_clipboard(rust::Str text);
+
 // Installs the NectarLink and Qt translations for `language` (a locale name
 // such as "zh_CN", or "" for the system's), replacing those installed before.
 // `dir` is the folder holding the executable, where windeployqt and the

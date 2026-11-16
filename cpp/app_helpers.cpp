@@ -1331,6 +1331,16 @@ bool linux_clipboard_write_text(rust::Str text, rust::Str html, rust::Str rtf, b
     return false;
 }
 
+bool copy_text_to_clipboard(rust::Str text)
+{
+    const QString qtext = QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+    return runOnQtMainThreadSync([&]() {
+        if (QClipboard *cb = QGuiApplication::clipboard()) {
+            cb->setText(qtext);
+        }
+    });
+}
+
 bool linux_clipboard_write_image_png(rust::Slice<const uint8_t> png)
 {
 #ifdef __linux__

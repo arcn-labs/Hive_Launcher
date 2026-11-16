@@ -7,16 +7,21 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::data::{DeviceCodeLogin, MinecraftAccount};
+use super::data::{DeviceCodeLogin, MicrosoftLoginSession, MinecraftAccount};
 use super::error::{AuthError, AuthResult, MinecraftAuthError};
-use super::msa;
+use super::msa::{self, PendingBrowserLogin};
 use super::store::CredentialsStore;
+
+struct ActiveLoginSession {
+    session: MicrosoftLoginSession,
+    pending_browser: PendingBrowserLogin,
+}
 
 #[derive(Clone)]
 pub struct AuthService {
     store: Arc<Mutex<CredentialsStore>>,
     http: Client,
-    pending_device_login: Arc<Mutex<Option<DeviceCodeLogin>>>,
+    pending_login: Arc<Mutex<Option<ActiveLoginSession>>>,
     cancel_token: Arc<Mutex<Option<CancellationToken>>>,
 }
 
@@ -31,7 +36,7 @@ impl AuthService {
         Ok(Self {
             store: Arc::new(Mutex::new(store)),
             http,
-            pending_device_login: Arc::new(Mutex::new(None)),
+            pending_login: Arc::new(Mutex::new(None)),
             cancel_token: Arc::new(Mutex::new(None)),
         })
     }
@@ -42,27 +47,30 @@ impl AuthService {
         store.add_offline_account(username).await
     }
 
-    /// Begins Microsoft Device Code authentication.
-    pub async fn begin_device_login(&self) -> AuthResult<DeviceCodeLogin> {
-        let device = msa::begin_device_login(&self.http).await?;
+    /// Begins simultaneous Direct Browser OAuth (localhost loopback) and Device Code login.
+    pub async fn begin_login(&self) -> AuthResult<MicrosoftLoginSession> {
+        let (session, pending_browser) = msa::begin_dual_login(&self.http).await?;
 
         let cancel = CancellationToken::new();
         *self.cancel_token.lock().await = Some(cancel);
-        *self.pending_device_login.lock().await = Some(device.clone());
+        *self.pending_login.lock().await = Some(ActiveLoginSession {
+            session: session.clone(),
+            pending_browser,
+        });
 
-        Ok(device)
+        Ok(session)
     }
 
-    /// Waits for the pending Microsoft Device Code authentication to complete.
-    pub async fn finish_device_login(
+    /// Waits for either direct browser redirect or device code authorization to complete.
+    pub async fn finish_login(
         &self,
         on_progress: impl Fn(&str, u64, u64) + Send + Sync + 'static,
     ) -> AuthResult<MinecraftAccount> {
-        let device = {
-            let pending = self.pending_device_login.lock().await;
-            pending.clone().ok_or(AuthError::Minecraft(
+        let active = {
+            let mut pending = self.pending_login.lock().await;
+            pending.take().ok_or(AuthError::Minecraft(
                 MinecraftAuthError::DeviceAuthorizationFailed {
-                    error: "No pending device authorization flow".into(),
+                    error: "No pending authentication flow".into(),
                 },
             ))?
         };
@@ -74,7 +82,13 @@ impl AuthService {
 
         let client = self.http.clone();
         let flow = async move {
-            msa::finish_device_login(&client, &device, on_progress).await
+            msa::finish_dual_login(
+                &client,
+                &active.pending_browser,
+                &active.session.device,
+                on_progress,
+            )
+            .await
         };
 
         let account_res = tokio::select! {
@@ -83,8 +97,7 @@ impl AuthService {
             res = flow => res.map_err(AuthError::from),
         };
 
-        // Clean up pending login state
-        *self.pending_device_login.lock().await = None;
+        *self.pending_login.lock().await = None;
         *self.cancel_token.lock().await = None;
 
         let account = account_res?;
@@ -92,12 +105,31 @@ impl AuthService {
         store.commit_account(account).await
     }
 
-    /// Cancels any active pending device login.
-    pub async fn cancel_device_login(&self) {
+    /// Cancels any active pending login flow.
+    pub async fn cancel_login(&self) {
         if let Some(token) = self.cancel_token.lock().await.take() {
             token.cancel();
         }
-        *self.pending_device_login.lock().await = None;
+        *self.pending_login.lock().await = None;
+    }
+
+    /// Legacy / convenience alias for device-only begin.
+    pub async fn begin_device_login(&self) -> AuthResult<DeviceCodeLogin> {
+        let session = self.begin_login().await?;
+        Ok(session.device)
+    }
+
+    /// Legacy / convenience alias for device-only finish.
+    pub async fn finish_device_login(
+        &self,
+        on_progress: impl Fn(&str, u64, u64) + Send + Sync + 'static,
+    ) -> AuthResult<MinecraftAccount> {
+        self.finish_login(on_progress).await
+    }
+
+    /// Legacy / convenience alias for device cancel.
+    pub async fn cancel_device_login(&self) {
+        self.cancel_login().await;
     }
 
     /// Lists all registered Minecraft accounts.

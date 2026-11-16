@@ -180,6 +180,10 @@ pub mod qobject {
         #[cxx_name = "refreshAccounts"]
         fn refresh_accounts(self: Pin<&mut AppController>);
 
+        #[qinvokable]
+        #[cxx_name = "copyToClipboard"]
+        fn copy_to_clipboard(self: Pin<&mut AppController>, text: &QString);
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
 
@@ -512,18 +516,19 @@ impl qobject::AppController {
     pub fn login_microsoft(mut self: Pin<&mut Self>) -> QString {
         let auth = crate::auth::global_auth_service();
         let runtime = crate::auth::runtime();
-        let flow_res = runtime.block_on(auth.begin_device_login());
+        let flow_res = runtime.block_on(auth.begin_login());
 
         match flow_res {
-            Ok(device) => {
-                let code = device.user_code.clone();
-                let url = device.verification_uri.clone();
+            Ok(session) => {
+                let browser_url = session.browser.auth_url.clone();
+                let code = session.device.user_code.clone();
+                let device_url = session.device.verification_uri.clone();
                 self.as_mut().set_device_auth_user_code(QString::from(code.as_str()));
-                self.as_mut().set_device_auth_url(QString::from(url.as_str()));
+                self.as_mut().set_device_auth_url(QString::from(device_url.as_str()));
                 self.as_mut().set_device_auth_pending(true);
                 self.as_mut().set_device_auth_error(QString::from(""));
                 self.as_mut().set_auth_status(QString::from(
-                    format!("Enter code {} at {}", code, url).as_str(),
+                    "Waiting for sign-in in browser or via code...",
                 ));
 
                 let qt_thread = self.qt_thread();
@@ -531,7 +536,7 @@ impl qobject::AppController {
                 runtime.spawn(async move {
                     let progress_qt = qt_thread.clone();
                     let result = auth_service
-                        .finish_device_login(move |step_label, _current, _total| {
+                        .finish_login(move |step_label, _current, _total| {
                             let label = step_label.to_string();
                             let _ = progress_qt.queue(move |mut app| {
                                 app.as_mut().set_auth_status(QString::from(label.as_str()));
@@ -561,7 +566,8 @@ impl qobject::AppController {
                     });
                 });
 
-                QString::from(url.as_str())
+                // Return the direct browser OAuth URL so the browser opens directly to Microsoft login!
+                QString::from(browser_url.as_str())
             }
             Err(err) => {
                 let err_msg = err.to_string();
@@ -575,7 +581,7 @@ impl qobject::AppController {
     pub fn cancel_microsoft_login(mut self: Pin<&mut Self>) {
         let auth = crate::auth::global_auth_service();
         let runtime = crate::auth::runtime();
-        runtime.block_on(auth.cancel_device_login());
+        runtime.block_on(auth.cancel_login());
         self.as_mut().set_device_auth_pending(false);
         self.as_mut().set_auth_status(QString::from("idle"));
     }
@@ -584,5 +590,10 @@ impl qobject::AppController {
         if let Some(json) = crate::wallpaper::scheme_json() {
             self.as_mut().set_wallpaper_colors(QString::from(json.as_str()));
         }
+    }
+
+    pub fn copy_to_clipboard(self: Pin<&mut Self>, text: &QString) {
+        let s = text.to_string();
+        crate::bridge::native::ffi::copy_text_to_clipboard(&s);
     }
 }

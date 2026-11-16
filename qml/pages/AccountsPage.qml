@@ -231,6 +231,21 @@ Item {
                     RowLayout {
                         spacing: 10
                         Button {
+                            id: accCopyCodeBtn
+                            variant: "tonal"
+                            text: accCopyTimer.running ? qsTr("Copied!") : qsTr("Copy Code")
+                            iconPath: accCopyTimer.running ? Icons.check : Icons.copy
+                            onClicked: {
+                                AppController.copyToClipboard(AppController.deviceAuthUserCode)
+                                accCopyTimer.restart()
+                                AppController.toast(qsTr("Code copied to clipboard!"))
+                            }
+                            Timer {
+                                id: accCopyTimer
+                                interval: 2000
+                            }
+                        }
+                        Button {
                             variant: "tonal"
                             text: qsTr("Open Browser")
                             iconPath: Icons.openExternal

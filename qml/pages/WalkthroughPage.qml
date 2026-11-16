@@ -628,6 +628,21 @@ FocusScope {
                                         RowLayout {
                                             spacing: 10
                                             Button {
+                                                id: copyCodeBtn
+                                                variant: "tonal"
+                                                text: copyTimer.running ? qsTr("Copied!") : qsTr("Copy Code")
+                                                iconPath: copyTimer.running ? Icons.check : Icons.copy
+                                                onClicked: {
+                                                    AppController.copyToClipboard(AppController.deviceAuthUserCode)
+                                                    copyTimer.restart()
+                                                    AppController.toast(qsTr("Code copied to clipboard!"))
+                                                }
+                                                Timer {
+                                                    id: copyTimer
+                                                    interval: 2000
+                                                }
+                                            }
+                                            Button {
                                                 variant: "tonal"
                                                 text: qsTr("Open Browser")
                                                 iconPath: Icons.openExternal

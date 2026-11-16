@@ -11,6 +11,16 @@ Row {
     Accessible.role: Accessible.StaticText
     Accessible.name: code.split("").join(" ")
 
+    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    TapHandler {
+        onTapped: {
+            if (digits.code.length > 0) {
+                AppController.copyToClipboard(digits.code)
+                AppController.toast(qsTr("Code copied to clipboard!"))
+            }
+        }
+    }
+
     Repeater {
         model: digits.code.split("")
         delegate: Rectangle {

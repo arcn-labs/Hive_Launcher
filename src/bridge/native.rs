@@ -27,6 +27,7 @@ pub mod ffi {
         fn register_qml_app_engine(engine: Pin<&mut QQmlApplicationEngine>);
         fn show_main_window();
         fn start_external_drag(file_path: &str, text_fallback: &str) -> bool;
+        fn copy_text_to_clipboard(text: &str) -> bool;
 
         fn install_translator(dir: &str, language: &str) -> bool;
         fn system_ui_languages() -> Vec<String>;
