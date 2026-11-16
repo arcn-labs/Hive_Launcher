@@ -863,7 +863,7 @@ NativeWindow {
             anchors.bottom: parent.bottom
             width: parent.width
             clip: true
-            topLeftRadius: 18
+            topLeftRadius: Theme.graphite ? 0 : (Theme.fluent ? 8 : 18)
             // Hive: lets the comb show faintly through, under opaque cards.
             color: Theme.hive
                 ? Qt.rgba(Theme.surfaceContainerLow.r, Theme.surfaceContainerLow.g, Theme.surfaceContainerLow.b, Theme.dark ? 0.50 : 0.58)

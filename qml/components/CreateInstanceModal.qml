@@ -70,7 +70,7 @@ Item {
     Rectangle {
         id: scrim
         anchors.fill: parent
-        topLeftRadius: Theme.fluent ? 8 : 18
+        topLeftRadius: Theme.graphite ? 0 : (Theme.fluent ? 8 : 18)
         color: Qt.rgba(0, 0, 0, 0.65)
         opacity: modal.visible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: 180 } }
@@ -110,7 +110,6 @@ Item {
             anchors.rightMargin: 16
             iconPath: Icons.close
             iconSize: 16
-            label: qsTr("Close")
             z: 100
             onClicked: modal.close()
         }

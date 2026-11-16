@@ -56,6 +56,7 @@ impl InstanceService {
             if let Ok(content) = tokio::fs::read_to_string(&manifest_path).await
                 && let Ok(mut data) = serde_json::from_str::<InstanceData>(&content)
             {
+                data.game_dir = Some(path.to_string_lossy().to_string());
                 let icon_file = path.join("icon.png");
                 if icon_file.exists() {
                     data.icon_path = Some(icon_file.to_string_lossy().to_string());
@@ -64,10 +65,11 @@ impl InstanceService {
             }
         }
 
-        // Sort by last_played descending, then created_at descending
+        // Sort by favorite descending, then last_played descending, then created_at descending
         instances.sort_by(|a, b| {
-            b.last_played
-                .cmp(&a.last_played)
+            b.favorite
+                .cmp(&a.favorite)
+                .then_with(|| b.last_played.cmp(&a.last_played))
                 .then_with(|| b.created_at.cmp(&a.created_at))
         });
 
@@ -80,6 +82,7 @@ impl InstanceService {
         let path = root.join(id).join("instance.json");
         let content = tokio::fs::read_to_string(&path).await.ok()?;
         let mut data = serde_json::from_str::<InstanceData>(&content).ok()?;
+        data.game_dir = Some(root.join(id).to_string_lossy().to_string());
         let icon_file = root.join(id).join("icon.png");
         if icon_file.exists() {
             data.icon_path = Some(icon_file.to_string_lossy().to_string());
@@ -109,6 +112,10 @@ impl InstanceService {
             .await
             .map_err(|e| format!("Failed to create instance directory: {e}"))?;
 
+        for sub in &["mods", "resourcepacks", "shaderpacks", "screenshots", "saves", "logs"] {
+            let _ = tokio::fs::create_dir_all(mc_dir.join(sub)).await;
+        }
+
         // Icon configuration
         let icon_config = params.icon_config.unwrap_or_else(|| {
             random_icon_config(Some(params.loader.as_str()))
@@ -136,6 +143,8 @@ impl InstanceService {
             created_at: now,
             last_played: None,
             playtime_secs: 0,
+            favorite: false,
+            game_dir: Some(instance_dir.to_string_lossy().to_string()),
         };
 
         // Write instance.json
@@ -166,6 +175,94 @@ impl InstanceService {
         Ok(())
     }
 
+    /// Duplicates an existing instance.
+    pub async fn duplicate_instance(&self, id: &str) -> Result<InstanceData, String> {
+        let original = self.get_instance(id).await.ok_or("Instance not found")?;
+        let root = self.get_instances_dir().await;
+        let orig_dir = root.join(id);
+
+        let new_name = format!("{} (Copy)", original.name);
+        let base_slug = slugify(&new_name);
+        let mut new_id = base_slug.clone();
+        let mut counter = 1;
+        while root.join(&new_id).exists() {
+            counter += 1;
+            new_id = format!("{base_slug}-{counter}");
+        }
+
+        let new_dir = root.join(&new_id);
+        tokio::fs::create_dir_all(&new_dir)
+            .await
+            .map_err(|e| format!("Failed to create directory: {e}"))?;
+
+        // Copy icon.png if exists
+        let orig_icon = orig_dir.join("icon.png");
+        let new_icon = new_dir.join("icon.png");
+        if orig_icon.exists() {
+            let _ = tokio::fs::copy(&orig_icon, &new_icon).await;
+        }
+
+        // Create minecraft folder
+        let _ = tokio::fs::create_dir_all(new_dir.join("minecraft")).await;
+
+        let now = Utc::now();
+        let copy_data = InstanceData {
+            id: new_id.clone(),
+            name: new_name,
+            mc_version: original.mc_version,
+            loader: original.loader,
+            loader_version: original.loader_version,
+            icon_config: original.icon_config,
+            icon_path: if new_icon.exists() { Some(new_icon.to_string_lossy().to_string()) } else { None },
+            java_path: original.java_path,
+            ram_mb: original.ram_mb,
+            jvm_args: original.jvm_args,
+            created_at: now,
+            last_played: None,
+            playtime_secs: 0,
+            favorite: false,
+            game_dir: Some(new_dir.to_string_lossy().to_string()),
+        };
+
+        let json_str = serde_json::to_string_pretty(&copy_data)
+            .map_err(|e| format!("Failed to serialize instance: {e}"))?;
+        let _ = tokio::fs::write(new_dir.join("instance.json"), json_str).await;
+
+        tracing::info!(id = %new_id, "Duplicated Minecraft instance");
+        Ok(copy_data)
+    }
+
+    /// Toggles the favorite flag on an instance.
+    pub async fn toggle_favorite(&self, id: &str) -> Result<bool, String> {
+        let mut instance = self.get_instance(id).await.ok_or("Instance not found")?;
+        let root = self.get_instances_dir().await;
+        let instance_dir = root.join(id);
+
+        instance.favorite = !instance.favorite;
+        let new_fav = instance.favorite;
+
+        let json_str = serde_json::to_string_pretty(&instance)
+            .map_err(|e| format!("Failed to serialize instance: {e}"))?;
+        let _ = tokio::fs::write(instance_dir.join("instance.json"), json_str).await;
+
+        Ok(new_fav)
+    }
+
+    /// Marks an instance as played recently.
+    pub async fn mark_played(&self, id: &str) -> Result<(), String> {
+        let mut instance = self.get_instance(id).await.ok_or("Instance not found")?;
+        let root = self.get_instances_dir().await;
+        let instance_dir = root.join(id);
+
+        instance.last_played = Some(Utc::now());
+
+        let json_str = serde_json::to_string_pretty(&instance)
+            .map_err(|e| format!("Failed to serialize instance: {e}"))?;
+        let _ = tokio::fs::write(instance_dir.join("instance.json"), json_str).await;
+
+        Ok(())
+    }
+
     /// Updates instance properties and regenerates icon if modified.
     pub async fn update_instance_icon(
         &self,
@@ -184,6 +281,155 @@ impl InstanceService {
         }
 
         instance.icon_config = Some(icon_config);
+        let json_str = serde_json::to_string_pretty(&instance)
+            .map_err(|e| format!("Failed to serialize instance: {e}"))?;
+        let _ = tokio::fs::write(instance_dir.join("instance.json"), json_str).await;
+
+        Ok(instance)
+    }
+
+    /// Lists installed mods in an instance's minecraft/mods directory.
+    pub async fn list_mods(&self, id: &str) -> Vec<super::data::ModInfo> {
+        let root = self.get_instances_dir().await;
+        let mods_dir = root.join(id).join("minecraft").join("mods");
+        let mut mods = Vec::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&mods_dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let is_jar = name.ends_with(".jar");
+                let is_disabled = name.ends_with(".jar.disabled");
+                if is_jar || is_disabled {
+                    let clean_name = if is_disabled {
+                        name.trim_end_matches(".disabled").trim_end_matches(".jar")
+                    } else {
+                        name.trim_end_matches(".jar")
+                    };
+                    let meta = entry.metadata().await.ok();
+                    let size = meta.map(|m| m.len()).unwrap_or(0);
+                    mods.push(super::data::ModInfo {
+                        name: clean_name.to_string(),
+                        filename: name,
+                        enabled: is_jar,
+                        size_bytes: size,
+                    });
+                }
+            }
+        }
+        mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        mods
+    }
+
+    /// Toggles a mod between enabled (.jar) and disabled (.jar.disabled).
+    pub async fn toggle_mod(&self, id: &str, filename: &str) -> Result<bool, String> {
+        let root = self.get_instances_dir().await;
+        let mods_dir = root.join(id).join("minecraft").join("mods");
+        let old_path = mods_dir.join(filename);
+        if !old_path.exists() {
+            return Err("Mod file not found".into());
+        }
+
+        let (new_path, is_now_enabled) = if filename.ends_with(".jar.disabled") {
+            let enabled_name = filename.trim_end_matches(".disabled");
+            (mods_dir.join(enabled_name), true)
+        } else if filename.ends_with(".jar") {
+            let disabled_name = format!("{filename}.disabled");
+            (mods_dir.join(disabled_name), false)
+        } else {
+            return Err("Invalid mod file extension".into());
+        };
+
+        tokio::fs::rename(&old_path, &new_path)
+            .await
+            .map_err(|e| format!("Failed to rename mod: {e}"))?;
+
+        Ok(is_now_enabled)
+    }
+
+    /// Lists screenshots from an instance.
+    pub async fn list_screenshots(&self, id: &str) -> Vec<super::data::ScreenshotInfo> {
+        let root = self.get_instances_dir().await;
+        let sc_dir = root.join(id).join("minecraft").join("screenshots");
+        let mut screenshots = Vec::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&sc_dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.ends_with(".png") || name.ends_with(".jpg") {
+                    let meta = entry.metadata().await.ok();
+                    let size = meta.map(|m| m.len()).unwrap_or(0);
+                    screenshots.push(super::data::ScreenshotInfo {
+                        filename: name,
+                        path: entry.path().to_string_lossy().to_string(),
+                        size_bytes: size,
+                    });
+                }
+            }
+        }
+        screenshots.sort_by(|a, b| b.filename.cmp(&a.filename));
+        screenshots
+    }
+
+    /// Lists worlds in saves directory.
+    pub async fn list_worlds(&self, id: &str) -> Vec<super::data::WorldInfo> {
+        let root = self.get_instances_dir().await;
+        let saves_dir = root.join(id).join("minecraft").join("saves");
+        let mut worlds = Vec::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&saves_dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                if let Ok(meta) = entry.metadata().await {
+                    if meta.is_dir() {
+                        let folder_name = entry.file_name().to_string_lossy().to_string();
+                        worlds.push(super::data::WorldInfo {
+                            name: folder_name.clone(),
+                            folder_name,
+                            last_played_str: "Saved locally".to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        worlds
+    }
+
+    /// Reads recent lines of latest.log.
+    pub async fn read_latest_log(&self, id: &str) -> String {
+        let root = self.get_instances_dir().await;
+        let log_file = root.join(id).join("minecraft").join("logs").join("latest.log");
+        if let Ok(content) = tokio::fs::read_to_string(&log_file).await {
+            let lines: Vec<&str> = content.lines().collect();
+            if lines.len() > 300 {
+                lines[lines.len() - 300..].join("\n")
+            } else {
+                content
+            }
+        } else {
+            "No logs available yet. Launch the instance to generate game logs.".to_string()
+        }
+    }
+
+    /// Updates RAM, Java path, and JVM args.
+    pub async fn update_instance_settings(
+        &self,
+        id: &str,
+        name: Option<String>,
+        ram_mb: Option<u32>,
+        java_path: Option<String>,
+        jvm_args: Option<String>,
+    ) -> Result<InstanceData, String> {
+        let mut instance = self.get_instance(id).await.ok_or("Instance not found")?;
+        let root = self.get_instances_dir().await;
+        let instance_dir = root.join(id);
+
+        if let Some(n) = name {
+            if !n.trim().is_empty() {
+                instance.name = n.trim().to_string();
+            }
+        }
+        if let Some(ram) = ram_mb {
+            instance.ram_mb = Some(ram);
+        }
+        instance.java_path = java_path.filter(|s| !s.trim().is_empty());
+        instance.jvm_args = jvm_args.filter(|s| !s.trim().is_empty());
+
         let json_str = serde_json::to_string_pretty(&instance)
             .map_err(|e| format!("Failed to serialize instance: {e}"))?;
         let _ = tokio::fs::write(instance_dir.join("instance.json"), json_str).await;

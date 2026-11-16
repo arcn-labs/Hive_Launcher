@@ -4,20 +4,23 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import app.nectar
 
-// Instances Page: Full Minecraft instance management with custom icons.
+// Instances Page: Full Modrinth-style instance library and management
 Item {
     id: page
     property bool active: true
     property string searchQuery: ""
+    property string selectedSort: "last_played" // "last_played", "name", "playtime", "created"
+    property string selectedGroup: "all"       // "all", "favorites", "fabric", "vanilla", "neoforge", "forge"
     property string editingInstanceId: ""
+    property string activeDetailInstanceId: ""
 
     function openCreateModal() {
-        createModal.open()
+        createWizardModal.open()
     }
 
     visible: active
 
-    readonly property var instances: {
+    readonly property var rawInstances: {
         try {
             return JSON.parse(AppController.instancesJson)
         } catch(e) {
@@ -26,17 +29,59 @@ Item {
     }
 
     readonly property var filteredInstances: {
-        var query = searchQuery.trim().toLowerCase()
-        if (query.length === 0) return instances
-        return instances.filter(function(inst) {
-            return (inst.name && inst.name.toLowerCase().indexOf(query) !== -1)
-                || (inst.mc_version && inst.mc_version.indexOf(query) !== -1)
-                || (inst.loader && inst.loader.toLowerCase().indexOf(query) !== -1)
+        var list = rawInstances.slice()
+        var q = searchQuery.trim().toLowerCase()
+
+        // 1. Text filter
+        if (q.length > 0) {
+            list = list.filter(function(inst) {
+                return (inst.name && inst.name.toLowerCase().indexOf(q) !== -1)
+                    || (inst.mc_version && inst.mc_version.indexOf(q) !== -1)
+                    || (inst.loader && inst.loader.toLowerCase().indexOf(q) !== -1)
+            })
+        }
+
+        // 2. Group filter
+        if (selectedGroup === "favorites") {
+            list = list.filter(function(inst) { return !!inst.favorite })
+        } else if (selectedGroup !== "all") {
+            list = list.filter(function(inst) {
+                return inst.loader && inst.loader.toLowerCase() === selectedGroup
+            })
+        }
+
+        // 3. Sort
+        list.sort(function(a, b) {
+            // Favorites always pinned first
+            if (a.favorite !== b.favorite) {
+                return a.favorite ? -1 : 1
+            }
+            if (selectedSort === "name") {
+                return (a.name || "").localeCompare(b.name || "")
+            }
+            if (selectedSort === "playtime") {
+                return (b.playtime_secs || 0) - (a.playtime_secs || 0)
+            }
+            if (selectedSort === "created") {
+                return (b.created_at || "").localeCompare(a.created_at || "")
+            }
+            // Default: last_played
+            var lpA = a.last_played || ""
+            var lpB = b.last_played || ""
+            if (lpA !== lpB) return lpB.localeCompare(lpA)
+            return (b.created_at || "").localeCompare(a.created_at || "")
         })
+
+        return list
     }
 
+    // ============================================================
+    // MAIN LIBRARY VIEW (When not in detail view)
+    // ============================================================
     Flickable {
+        id: libraryFlickable
         anchors.fill: parent
+        visible: page.activeDetailInstanceId.length === 0
         contentHeight: column.implicitHeight + Theme.contentPadding * 2
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -50,108 +95,157 @@ Item {
             spacing: Theme.gutter
 
             // ========================================================
-            // PAGE HEADER
+            // LIBRARY TITLE & STATS
             // ========================================================
-            Item {
+            RowLayout {
                 width: parent.width
-                height: Math.max(headerCol.implicitHeight, headerActions.implicitHeight)
+                spacing: 12
 
-                Column {
-                    id: headerCol
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
-
-                    Row {
-                        spacing: 10
-                        Txt {
-                            role: "headline"
-                            text: qsTr("Instances")
-                        }
-                        Chip {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("%1 Instances").arg(page.instances.length)
-                        }
-                    }
-
-                    Txt {
-                        role: "bodySmall"
-                        muted: true
-                        text: qsTr("Manage your Minecraft installations, modpacks, and versions")
-                    }
+                Txt {
+                    role: "headline"
+                    size: 24
+                    text: qsTr("Library")
                 }
 
-                Row {
-                    id: headerActions
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    Button {
-                        variant: "tonal"
-                        iconPath: Icons.folder
-                        text: qsTr("Open Folder")
-                        onClicked: AppController.openInstanceFolder("")
-                    }
-
-                    Button {
-                        variant: "fill"
-                        iconPath: Icons.plus
-                        text: qsTr("Create Instance")
-                        onClicked: createModal.open()
-                    }
+                Chip {
+                    text: qsTr("%1 Instances").arg(page.rawInstances.length)
                 }
+
+                Item { Layout.fillWidth: true }
             }
 
             // ========================================================
-            // SEARCH & FILTER BAR (When instances exist)
+            // MODRINTH-STYLE TOOLBAR: Search, Sort, Group, Add, New Instance
             // ========================================================
-            Rectangle {
+            RowLayout {
                 width: parent.width
-                height: 44
-                radius: Theme.radiusMd
-                color: Theme.surfaceContainerHighest
-                border.width: searchInput.activeFocus ? 2 : 1
-                border.color: searchInput.activeFocus ? Theme.primary : Theme.outlineVariant
-                visible: page.instances.length > 0
+                spacing: 10
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 14
-                    anchors.rightMargin: 14
-                    spacing: 10
+                // Search Field
+                Rectangle {
+                    Layout.preferredWidth: Math.min(240, column.width * 0.3)
+                    Layout.fillWidth: column.width < 680
+                    height: 38
+                    radius: Theme.radiusSm
+                    color: Theme.surfaceContainerHighest
+                    border.width: searchInput.activeFocus ? 2 : 1
+                    border.color: searchInput.activeFocus ? Theme.primary : Theme.outlineVariant
 
-                    Icon {
-                        path: Icons.search
-                        width: 18; height: 18
-                        color: Theme.surfaceContentVariant
-                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
 
-                    TextInput {
-                        id: searchInput
-                        Layout.fillWidth: true
-                        font.pixelSize: 14
-                        color: Theme.surfaceContent
-                        selectByMouse: true
-                        verticalAlignment: TextInput.AlignVCenter
-                        onTextChanged: page.searchQuery = text
+                        Icon {
+                            path: Icons.search
+                            width: 15; height: 15
+                            color: Theme.surfaceContentVariant
+                        }
 
-                        Txt {
-                            anchors.fill: parent
-                            verticalAlignment: Text.AlignVCenter
-                            visible: !searchInput.text && !searchInput.activeFocus
-                            role: "body"
-                            muted: true
-                            text: qsTr("Search instances by name, version, or loader...")
+                        TextInput {
+                            id: searchInput
+                            Layout.fillWidth: true
+                            font.pixelSize: 13
+                            color: Theme.surfaceContent
+                            selectByMouse: true
+                            verticalAlignment: TextInput.AlignVCenter
+                            onTextChanged: page.searchQuery = text
+
+                            Txt {
+                                anchors.fill: parent
+                                verticalAlignment: Text.AlignVCenter
+                                visible: !searchInput.text && !searchInput.activeFocus
+                                role: "bodySmall"
+                                muted: true
+                                text: qsTr("Search...")
+                            }
+                        }
+
+                        IconButton {
+                            visible: searchInput.text.length > 0
+                            iconPath: Icons.close
+                            iconSize: 12
+                            label: qsTr("Clear")
+                            onClicked: searchInput.text = ""
                         }
                     }
+                }
 
-                    IconButton {
-                        visible: searchInput.text.length > 0
-                        iconPath: Icons.close
-                        label: qsTr("Clear")
-                        onClicked: searchInput.text = ""
+                // Sort Dropdown: ⇅ Last played ⌄
+                Dropdown {
+                    id: sortDropdown
+                    Layout.preferredWidth: 150
+                    implicitHeight: 38
+                    placeholder: qsTr("Sort by...")
+                    currentValue: {
+                        if (page.selectedSort === "name") return qsTr("Name")
+                        if (page.selectedSort === "playtime") return qsTr("Playtime")
+                        if (page.selectedSort === "created") return qsTr("Created")
+                        return qsTr("Last played")
                     }
+                    model: [
+                        qsTr("Last played"),
+                        qsTr("Name"),
+                        qsTr("Playtime"),
+                        qsTr("Created")
+                    ]
+                    onSelected: function(val) {
+                        if (val === qsTr("Name")) page.selectedSort = "name"
+                        else if (val === qsTr("Playtime")) page.selectedSort = "playtime"
+                        else if (val === qsTr("Created")) page.selectedSort = "created"
+                        else page.selectedSort = "last_played"
+                    }
+                }
+
+                // Group Dropdown: ⊞ All instances ⌄
+                Dropdown {
+                    id: groupDropdown
+                    Layout.preferredWidth: 150
+                    implicitHeight: 38
+                    placeholder: qsTr("Filter group...")
+                    currentValue: {
+                        if (page.selectedGroup === "favorites") return qsTr("Favorites")
+                        if (page.selectedGroup === "fabric") return "Fabric"
+                        if (page.selectedGroup === "vanilla") return "Vanilla"
+                        if (page.selectedGroup === "neoforge") return "NeoForge"
+                        if (page.selectedGroup === "forge") return "Forge"
+                        return qsTr("All instances")
+                    }
+                    model: [
+                        qsTr("All instances"),
+                        qsTr("Favorites"),
+                        "Fabric",
+                        "Vanilla",
+                        "NeoForge",
+                        "Forge"
+                    ]
+                    onSelected: function(val) {
+                        if (val === qsTr("Favorites")) page.selectedGroup = "favorites"
+                        else if (val === "Fabric") page.selectedGroup = "fabric"
+                        else if (val === "Vanilla") page.selectedGroup = "vanilla"
+                        else if (val === "NeoForge") page.selectedGroup = "neoforge"
+                        else if (val === "Forge") page.selectedGroup = "forge"
+                        else page.selectedGroup = "all"
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                // Open Root Folder Button
+                IconButton {
+                    iconPath: Icons.folder
+                    label: qsTr("Open Instances Folder")
+                    tonal: true
+                    onClicked: AppController.openInstanceFolder("")
+                }
+
+                // Create Instance Button (Modrinth-style Primary Accent)
+                Button {
+                    variant: "fill"
+                    iconPath: Icons.plus
+                    text: qsTr("New instance")
+                    onClicked: createWizardModal.open()
                 }
             }
 
@@ -161,7 +255,7 @@ Item {
             Card {
                 width: parent.width
                 padding: 40
-                visible: page.instances.length === 0
+                visible: page.rawInstances.length === 0
 
                 Column {
                     width: parent.width
@@ -198,179 +292,184 @@ Item {
                         variant: "fill"
                         iconPath: Icons.plus
                         text: qsTr("Create Instance")
-                        onClicked: createModal.open()
+                        onClicked: createWizardModal.open()
                     }
                 }
             }
 
             // ========================================================
-            // INSTANCES GRID (When instances exist)
+            // MODRINTH INSTANCES SQUIRCLE GRID
             // ========================================================
-            Grid {
+            Flow {
                 width: parent.width
-                columns: parent.width >= 960 ? 3 : (parent.width >= 620 ? 2 : 1)
-                spacing: Theme.gutter
-                visible: page.instances.length > 0
+                spacing: 16
+                visible: page.rawInstances.length > 0
 
                 Repeater {
                     model: page.filteredInstances
 
-                    Card {
-                        id: instCard
-                        width: parent.columns === 3
-                            ? (parent.width - Theme.gutter * 2) / 3
-                            : (parent.columns === 2 ? (parent.width - Theme.gutter) / 2 : parent.width)
-                        padding: 18
-                        clip: true
+                    Rectangle {
+                        id: cardItem
+                        width: 172
+                        height: 232
+                        radius: 18
+                        color: cardMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainer
+                        border.width: 1
+                        border.color: cardMouse.containsMouse ? Theme.outline : Theme.outlineVariant
+
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on border.color { ColorAnimation { duration: 120 } }
 
                         ColumnLayout {
-                            width: parent.width
-                            spacing: 14
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 8
 
-                            // Top Info Row: Custom Icon + Name & Tags
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 14
+                            // 152x152 Top Squircle Icon Container
+                            Item {
+                                Layout.preferredWidth: 152
+                                Layout.preferredHeight: 152
+                                Layout.alignment: Qt.AlignHCenter
 
-                                // 60x60 Custom Generated Icon
-                                Item {
-                                    width: 60; height: 60
+                                RoundedImage {
+                                    id: cardIconImg
+                                    anchors.fill: parent
+                                    radius: 16
+                                    source: (modelData.icon_path && modelData.icon_path.length > 0)
+                                        ? "file://" + modelData.icon_path
+                                        : "qrc:/instance-icons/" + (modelData.icon_config ? modelData.icon_config.symbol : "grass-block") + ".png"
+                                }
 
-                                    // Rendered Icon with Rounded Corners
-                                    RoundedImage {
-                                        anchors.fill: parent
-                                        radius: Theme.radiusMd
-                                        source: modelData.icon_path && modelData.icon_path.length > 0
-                                            ? "file://" + modelData.icon_path
-                                            : "qrc:/instance-icons/" + (modelData.icon_config ? modelData.icon_config.symbol : "grass-block") + ".png"
+                                // Border Overlay
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 16
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: Theme.outlineVariant
+                                }
+
+                                // Favorite Star Badge (Top-Right)
+                                Rectangle {
+                                    width: 28; height: 28
+                                    radius: 14
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.margins: 6
+                                    color: Qt.rgba(0, 0, 0, modelData.favorite ? 0.6 : (starHov.containsMouse ? 0.5 : 0.0))
+                                    visible: modelData.favorite || cardMouse.containsMouse
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        path: Icons.star
+                                        width: 16; height: 16
+                                        color: modelData.favorite ? "#F59E0B" : "#FFFFFF"
                                     }
 
-                                    // Subtle border over the image
+                                    MouseArea {
+                                        id: starHov
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            AppController.toggleInstanceFavorite(modelData.id)
+                                        }
+                                    }
+                                }
+
+                                // Floating Circular Green Play Button (Bottom-Right, On Hover)
+                                Rectangle {
+                                    id: floatingPlayBtn
+                                    width: 40; height: 40
+                                    radius: 20
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: 8
+                                    color: playBtnHov.containsMouse ? "#10E078" : "#00D26A"
+                                    opacity: cardMouse.containsMouse ? 1.0 : 0.0
+                                    scale: playBtnHov.pressed ? 0.92 : (cardMouse.containsMouse ? 1.0 : 0.8)
+
+                                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+                                    Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+
+                                    // Drop shadow
                                     Rectangle {
                                         anchors.fill: parent
-                                        radius: Theme.radiusMd
+                                        anchors.margins: -1
+                                        radius: parent.radius + 1
                                         color: "transparent"
                                         border.width: 1
-                                        border.color: Theme.outlineVariant
+                                        border.color: Qt.rgba(0, 0, 0, 0.35)
+                                        z: -1
                                     }
 
-                                    // Hover overlay to quickly edit icon
-                                    HoverHandler { id: cardIconHover }
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        anchors.horizontalCenterOffset: 1
+                                        path: Icons.play
+                                        width: 16; height: 16
+                                        color: "#000000"
+                                    }
 
-                                    Rectangle {
+                                    MouseArea {
+                                        id: playBtnHov
                                         anchors.fill: parent
-                                        radius: Theme.radiusMd
-                                        color: Qt.rgba(0, 0, 0, 0.45)
-                                        visible: cardIconHover.hovered
-
-                                        Icon {
-                                            anchors.centerIn: parent
-                                            path: Icons.settings
-                                            width: 20; height: 20
-                                            color: "#ffffff"
-                                        }
-                                    }
-
-                                    TapHandler {
-                                        onTapped: {
-                                            page.editingInstanceId = modelData.id
-                                            var sym = (modelData.icon_config && modelData.icon_config.symbol) ? modelData.icon_config.symbol : "grass-block"
-                                            var rawBg = (modelData.icon_config && modelData.icon_config.background && modelData.icon_config.background.type) ? modelData.icon_config.background.type : "gradient"
-                                            var bg = (rawBg === "color" || rawBg === "solid") ? "solid" : "gradient"
-                                            var c1 = "#FF7E47"
-                                            var c2 = "#631F00"
-                                            if (modelData.icon_config && modelData.icon_config.background) {
-                                                var b = modelData.icon_config.background
-                                                if (b.color) c1 = b.color
-                                                if (b.top_color) c1 = b.top_color
-                                                if (b.bottom_color) c2 = b.bottom_color
-                                            }
-                                            iconEditorModal.open(sym, bg, c1, c2)
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            AppController.launchInstance(modelData.id)
                                         }
                                     }
                                 }
+                            }
 
-                                // Instance Title & Badges
-                                ColumnLayout {
+                            // Title & Subtitle
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Txt {
                                     Layout.fillWidth: true
-                                    spacing: 4
-
-                                    Txt {
-                                        Layout.fillWidth: true
-                                        role: "title"
-                                        text: modelData.name
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Row {
-                                        spacing: 6
-                                        Chip {
-                                            text: modelData.loader ? modelData.loader.toUpperCase() : "VANILLA"
-                                            selected: modelData.loader && modelData.loader.toLowerCase() === "fabric"
-                                        }
-                                        Chip {
-                                            text: modelData.mc_version
-                                        }
-                                    }
+                                    role: "body"
+                                    font.bold: true
+                                    size: 13
+                                    text: modelData.name
+                                    elide: Text.ElideRight
+                                    color: Theme.surfaceContent
                                 }
-                            }
-
-                            // Playtime & Last Played
-                            RowLayout {
-                                Layout.fillWidth: true
 
                                 Txt {
+                                    Layout.fillWidth: true
                                     role: "caption"
-                                    muted: true
+                                    size: 11
+                                    color: Theme.surfaceContentVariant
                                     text: {
-                                        var pt = modelData.playtime_secs || 0
-                                        if (pt === 0) return qsTr("Never played")
-                                        var h = Math.floor(pt / 3600)
-                                        var m = Math.floor((pt % 3600) / 60)
-                                        return h > 0 ? qsTr("%1h %2m played").arg(h).arg(m) : qsTr("%1m played").arg(m)
+                                        var loaderStr = modelData.loader ? (modelData.loader.charAt(0).toUpperCase() + modelData.loader.slice(1).toLowerCase()) : "Vanilla"
+                                        return loaderStr + " " + modelData.mc_version
                                     }
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                Txt {
-                                    role: "caption"
-                                    muted: true
-                                    text: modelData.last_played ? qsTr("Played recently") : ""
+                                    elide: Text.ElideRight
                                 }
                             }
+                        }
 
-                            Divider { Layout.fillWidth: true }
+                        // Card Clicks (Left Click: Open Details, Right Click: Context Menu)
+                        MouseArea {
+                            id: cardMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
 
-                            // Action Buttons
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                Button {
-                                    variant: "fill"
-                                    iconPath: Icons.play
-                                    text: qsTr("PLAY")
-                                    onClicked: {
-                                        AppController.selectInstance(modelData.id)
-                                        AppController.launchGame()
-                                    }
-                                }
-
-                                Item { Layout.fillWidth: true }
-
-                                IconButton {
-                                    iconPath: Icons.folder
-                                    label: qsTr("Open Folder")
-                                    tonal: true
-                                    onClicked: AppController.openInstanceFolder(modelData.id)
-                                }
-
-                                IconButton {
-                                    iconPath: Icons.close
-                                    label: qsTr("Delete Instance")
-                                    tonal: true
-                                    onClicked: AppController.deleteInstance(modelData.id)
+                            onClicked: function(mouse) {
+                                if (mouse.button === Qt.RightButton) {
+                                    var rootPt = cardMouse.mapToItem(page, mouse.x, mouse.y)
+                                    contextMenu.instanceData = modelData
+                                    contextMenu.x = Math.min(rootPt.x, page.width - contextMenu.width - 10)
+                                    contextMenu.y = Math.min(rootPt.y, page.height - contextMenu.height - 10)
+                                    contextMenu.open()
+                                } else {
+                                    page.activeDetailInstanceId = modelData.id
                                 }
                             }
                         }
@@ -380,11 +479,105 @@ Item {
         }
     }
 
-    // Modal: Create Instance
+    // ============================================================
+    // DEDICATED INSTANCE DETAIL PAGE (When an instance is selected)
+    // ============================================================
+    InstanceDetailPage {
+        id: detailPageView
+        anchors.fill: parent
+        visible: page.activeDetailInstanceId.length > 0
+        instanceId: page.activeDetailInstanceId
+        onBackRequested: page.activeDetailInstanceId = ""
+        onEditIconRequested: function(inst) {
+            page.editingInstanceId = inst.id
+            var sym = (inst.icon_config && inst.icon_config.symbol) ? inst.icon_config.symbol : "grass-block"
+            var rawBg = (inst.icon_config && inst.icon_config.background && inst.icon_config.background.type) ? inst.icon_config.background.type : "gradient"
+            var bg = (rawBg === "color" || rawBg === "solid") ? "solid" : "gradient"
+            var c1 = "#FF7E47"
+            var c2 = "#631F00"
+            if (inst.icon_config && inst.icon_config.background) {
+                var b = inst.icon_config.background
+                if (b.color) c1 = b.color
+                if (b.top_color) c1 = b.top_color
+                if (b.bottom_color) c2 = b.bottom_color
+            }
+            iconEditorModal.open(sym, bg, c1, c2)
+        }
+    }
+
+    // ============================================================
+    // RIGHT-CLICK INSTANCE CONTEXT MENU
+    // ============================================================
+    InstanceContextMenu {
+        id: contextMenu
+        onPlayRequested: function(id) {
+            AppController.launchInstance(id)
+        }
+        onToggleFavoriteRequested: function(id) {
+            AppController.toggleInstanceFavorite(id)
+        }
+        onViewInstanceRequested: function(id) {
+            page.activeDetailInstanceId = id
+        }
+        onDuplicateRequested: function(id) {
+            AppController.duplicateInstance(id)
+        }
+        onOpenFolderRequested: function(id) {
+            AppController.openInstanceFolder(id)
+        }
+        onCopyPathRequested: function(path) {
+            AppController.copyToClipboard(path)
+            AppController.toast(qsTr("Path copied to clipboard"))
+        }
+        onEditIconRequested: function(inst) {
+            page.editingInstanceId = inst.id
+            var sym = (inst.icon_config && inst.icon_config.symbol) ? inst.icon_config.symbol : "grass-block"
+            var rawBg = (inst.icon_config && inst.icon_config.background && inst.icon_config.background.type) ? inst.icon_config.background.type : "gradient"
+            var bg = (rawBg === "color" || rawBg === "solid") ? "solid" : "gradient"
+            var c1 = "#FF7E47"
+            var c2 = "#631F00"
+            if (inst.icon_config && inst.icon_config.background) {
+                var b = inst.icon_config.background
+                if (b.color) c1 = b.color
+                if (b.top_color) c1 = b.top_color
+                if (b.bottom_color) c2 = b.bottom_color
+            }
+            iconEditorModal.open(sym, bg, c1, c2)
+        }
+        onDeleteRequested: function(id) {
+            AppController.deleteInstance(id)
+        }
+    }
+
+    // ============================================================
+    // CREATE INSTANCE WIZARD MODAL (Modrinth-style)
+    // ============================================================
+    CreateInstanceWizardModal {
+        id: createWizardModal
+        onCustomSetupRequested: {
+            createModal.open()
+        }
+        onBrowseRequested: function(q) {
+            if (typeof window !== "undefined" && window.currentSection) {
+                window.currentSection = "explore"
+            }
+        }
+        onUploadRequested: {
+            AppController.toast(qsTr("Select a .mrpack file to import"))
+            AppController.openInstanceFolder("")
+        }
+        onImportRequested: {
+            AppController.toast(qsTr("Prism/CurseForge instance import"))
+            AppController.openInstanceFolder("")
+        }
+    }
+
+    // Modal: Custom Setup Instance Modal
     CreateInstanceModal {
         id: createModal
         onCreated: function(id) {
             AppController.refreshInstances()
+            page.activeDetailInstanceId = id
         }
     }
 

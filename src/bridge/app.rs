@@ -221,8 +221,55 @@ pub mod qobject {
         fn delete_instance(self: Pin<&mut AppController>, id: &QString) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "duplicateInstance"]
+        fn duplicate_instance(self: Pin<&mut AppController>, id: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "toggleInstanceFavorite"]
+        fn toggle_instance_favorite(self: Pin<&mut AppController>, id: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "launchInstance"]
+        fn launch_instance(self: Pin<&mut AppController>, id: &QString) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "openInstanceFolder"]
         fn open_instance_folder(self: Pin<&mut AppController>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "openInstanceSubfolder"]
+        fn open_instance_subfolder(self: Pin<&mut AppController>, id: &QString, subfolder: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceMods"]
+        fn get_instance_mods(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "toggleInstanceMod"]
+        fn toggle_instance_mod(self: Pin<&mut AppController>, id: &QString, filename: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceScreenshots"]
+        fn get_instance_screenshots(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceWorlds"]
+        fn get_instance_worlds(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceLog"]
+        fn get_instance_log(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "updateInstanceSettings"]
+        fn update_instance_settings(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            name: &QString,
+            ram_mb: i32,
+            java_path: &QString,
+            jvm_args: &QString,
+        ) -> bool;
 
         #[qinvokable]
         #[cxx_name = "fetchMcVersions"]
@@ -809,6 +856,53 @@ impl qobject::AppController {
         }
     }
 
+    pub fn duplicate_instance(mut self: Pin<&mut Self>, id: &QString) -> bool {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.duplicate_instance(&id_str)) {
+            Ok(copy) => {
+                self.as_mut().refresh_instances();
+                self.as_mut().toast(QString::from(format!("Duplicated as \"{}\"", copy.name).as_str()));
+                true
+            }
+            Err(err) => {
+                tracing::warn!("Failed to duplicate instance: {err}");
+                self.as_mut().toast(QString::from(format!("Error: {err}").as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn toggle_instance_favorite(mut self: Pin<&mut Self>, id: &QString) -> bool {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.toggle_favorite(&id_str)) {
+            Ok(fav) => {
+                self.as_mut().refresh_instances();
+                let msg = if fav { "Added to favorites" } else { "Removed from favorites" };
+                self.as_mut().toast(QString::from(msg));
+                true
+            }
+            Err(err) => {
+                tracing::warn!("Failed to toggle favorite: {err}");
+                false
+            }
+        }
+    }
+
+    pub fn launch_instance(mut self: Pin<&mut Self>, id: &QString) -> bool {
+        let id_str = id.to_string();
+        self.as_mut().select_instance(id);
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let _ = runtime.block_on(instance_svc.mark_played(&id_str));
+        self.as_mut().refresh_instances();
+        self.as_mut().launch_game();
+        true
+    }
+
     pub fn open_instance_folder(self: Pin<&mut Self>, id: &QString) {
         let id_str = id.to_string();
         let instance_svc = crate::instance::global_instance_service();
@@ -822,6 +916,98 @@ impl qobject::AppController {
         let _ = std::process::Command::new("xdg-open")
             .arg(&path)
             .spawn();
+    }
+
+    pub fn open_instance_subfolder(self: Pin<&mut Self>, id: &QString, subfolder: &QString) {
+        let id_str = id.to_string();
+        let sub_str = subfolder.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let root = runtime.block_on(instance_svc.get_instances_dir());
+        let path = root.join(&id_str).join("minecraft").join(&sub_str);
+        let _ = std::fs::create_dir_all(&path);
+        let _ = std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn();
+    }
+
+    pub fn get_instance_mods(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let mods = runtime.block_on(instance_svc.list_mods(&id_str));
+        let json = serde_json::to_string(&mods).unwrap_or_else(|_| "[]".into());
+        QString::from(json.as_str())
+    }
+
+    pub fn toggle_instance_mod(self: Pin<&mut Self>, id: &QString, filename: &QString) -> bool {
+        let id_str = id.to_string();
+        let file_str = filename.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        runtime.block_on(instance_svc.toggle_mod(&id_str, &file_str)).unwrap_or(false)
+    }
+
+    pub fn get_instance_screenshots(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let list = runtime.block_on(instance_svc.list_screenshots(&id_str));
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+        QString::from(json.as_str())
+    }
+
+    pub fn get_instance_worlds(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let list = runtime.block_on(instance_svc.list_worlds(&id_str));
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+        QString::from(json.as_str())
+    }
+
+    pub fn get_instance_log(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let log = runtime.block_on(instance_svc.read_latest_log(&id_str));
+        QString::from(log.as_str())
+    }
+
+    pub fn update_instance_settings(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        name: &QString,
+        ram_mb: i32,
+        java_path: &QString,
+        jvm_args: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let name_str = name.to_string();
+        let jp_str = java_path.to_string();
+        let jvm_str = jvm_args.to_string();
+        let ram_opt = if ram_mb > 512 { Some(ram_mb as u32) } else { None };
+
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.update_instance_settings(
+            &id_str,
+            if name_str.trim().is_empty() { None } else { Some(name_str) },
+            ram_opt,
+            if jp_str.trim().is_empty() { None } else { Some(jp_str) },
+            if jvm_str.trim().is_empty() { None } else { Some(jvm_str) },
+        )) {
+            Ok(_inst) => {
+                self.as_mut().refresh_instances();
+                self.as_mut().toast(QString::from("Settings saved"));
+                true
+            }
+            Err(e) => {
+                tracing::warn!("Failed to update settings: {e}");
+                self.as_mut().toast(QString::from(format!("Error: {e}").as_str()));
+                false
+            }
+        }
     }
 
     pub fn fetch_mc_versions(self: Pin<&mut Self>) {

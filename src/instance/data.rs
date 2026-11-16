@@ -76,6 +76,10 @@ pub struct InstanceData {
     pub last_played: Option<DateTime<Utc>>,
     #[serde(default)]
     pub playtime_secs: u64,
+    #[serde(default)]
+    pub favorite: bool,
+    #[serde(default)]
+    pub game_dir: Option<String>,
 }
 
 impl InstanceData {
@@ -119,4 +123,26 @@ pub struct CreateInstanceParams {
     pub loader_version: Option<String>,
     pub icon_config: Option<IconConfig>,
     pub ram_mb: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModInfo {
+    pub name: String,
+    pub filename: String,
+    pub enabled: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScreenshotInfo {
+    pub filename: String,
+    pub path: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldInfo {
+    pub folder_name: String,
+    pub name: String,
+    pub last_played_str: String,
 }

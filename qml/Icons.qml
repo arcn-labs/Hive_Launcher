@@ -101,4 +101,9 @@ QtObject {
     readonly property string compass: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM16.24 7.76l-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"
     readonly property string shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4"
     readonly property string cube: "M12 2.5l8 4.6v9.8l-8 4.6-8-4.6V7.1z M12 2.5v9.4 M12 11.9l8-4.6 M12 11.9l-8-4.6"
+    readonly property string eye: "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
+    readonly property string upload: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M17 8l-5-5-5 5 M12 3v12"
+    readonly property string link: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+    readonly property string filter: "M22 3H2l8 9.46V19l4 2v-8.54L22 3z"
+    readonly property string sort: "M7 4v16M7 4l-4 4M7 4l4 4M17 20V4m0 16l4-4m-4 4l-4-4"
 }
