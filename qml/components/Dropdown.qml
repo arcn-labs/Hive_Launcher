@@ -12,7 +12,7 @@ Item {
     signal selected(string value)
 
     implicitWidth: 260
-    implicitHeight: 40
+    implicitHeight: 42
 
     readonly property string displayText: {
         if (!currentValue || currentValue.length === 0) return placeholder
@@ -42,6 +42,7 @@ Item {
             Txt {
                 Layout.fillWidth: true
                 role: "body"
+                font.pixelSize: 14
                 elide: Text.ElideRight
                 text: dropdown.displayText
                 color: dropdown.currentValue.length > 0 ? Theme.surfaceContent : Theme.surfaceContentVariant
@@ -73,7 +74,7 @@ Item {
         onVisibleChanged: if (!visible) dropdown.open = false
         y: dropdown.height + 4
         width: dropdown.width
-        height: Math.min(220, Math.max(70, list.contentHeight + (searchBox.visible ? 46 : 8)))
+        height: Math.min(230, Math.max(76, list.contentHeight + (searchBox.visible ? 48 : 12)))
         padding: 6
         modal: true
         dim: false
@@ -93,20 +94,20 @@ Item {
             Rectangle {
                 id: searchBox
                 Layout.fillWidth: true
-                height: 30
+                height: 32
                 radius: Theme.radiusSm
                 color: Theme.surfaceContainerHigh
                 visible: (dropdown.model && dropdown.model.length > 8)
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
                     spacing: 6
 
                     Icon {
                         path: Icons.search
-                        width: 13; height: 13
+                        width: 14; height: 14
                         color: Theme.surfaceContentVariant
                     }
 
@@ -114,7 +115,7 @@ Item {
                         id: filterInput
                         Layout.fillWidth: true
                         color: Theme.surfaceContent
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                         clip: true
                         selectByMouse: true
                         activeFocusOnTab: true
@@ -124,6 +125,7 @@ Item {
                             color: Theme.surfaceContentVariant
                             opacity: 0.6
                             font: parent.font
+                            verticalAlignment: Text.AlignVCenter
                             visible: !parent.text && !parent.activeFocus
                         }
                     }
@@ -147,12 +149,20 @@ Item {
                 }
 
                 ScrollBar.vertical: ScrollBar {
+                    id: customScroll
+                    width: 4
                     policy: list.contentHeight > list.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                    contentItem: Rectangle {
+                        implicitWidth: 4
+                        radius: 2
+                        color: customScroll.pressed ? Theme.primary : (customScroll.hovered ? Theme.outline : Qt.rgba(1, 1, 1, 0.25))
+                    }
+                    background: Item {} // No ugly track line!
                 }
 
                 delegate: Rectangle {
-                    width: list.width
-                    height: 32
+                    width: list.width - 6
+                    height: 36
                     radius: Theme.radiusSm
                     color: itemHover.hovered
                         ? Theme.surfaceContainerHighest
@@ -162,13 +172,14 @@ Item {
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
+                        anchors.leftMargin: 12
                         anchors.rightMargin: 10
                         spacing: 8
 
                         Txt {
                             Layout.fillWidth: true
-                            role: "caption"
+                            role: "body"
+                            font.pixelSize: 13
                             text: String(modelData)
                             color: (String(modelData) === dropdown.currentValue && Theme.hive)
                                 ? Theme.primaryContainerContent

@@ -24,7 +24,13 @@ Item {
 
     function open(symbol, bgType, color1, color2) {
         if (symbol && symbol.length > 0) currentSymbol = symbol
-        if (bgType && bgType.length > 0) currentBgType = bgType
+        if (bgType && bgType.length > 0) {
+            var clean = bgType.toLowerCase()
+            if (clean === "color" || clean === "solid") currentBgType = "solid"
+            else currentBgType = "gradient"
+        } else {
+            currentBgType = "gradient"
+        }
         if (color1 && color1.length > 0) currentColor1 = color1
         if (color2 && color2.length > 0) currentColor2 = color2
         symbolSearch = ""
@@ -109,6 +115,35 @@ Item {
             onClicked: {} // Absorb click
         }
 
+        // Close Button pinned to top-right corner of card
+        Rectangle {
+            id: closeBtn
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: 16
+            anchors.rightMargin: 16
+            width: 32; height: 32
+            radius: Theme.pill(height)
+            color: closeHover.hovered ? Theme.surfaceContainerHighest : "transparent"
+            z: 100
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            Icon {
+                anchors.centerIn: parent
+                path: Icons.close
+                width: 16; height: 16
+                color: closeHover.hovered ? Theme.surfaceContent : Theme.surfaceContentVariant
+            }
+
+            HoverHandler { id: closeHover }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: modal.close()
+            }
+        }
+
         ColumnLayout {
             anchors.fill: parent
             spacing: 14
@@ -132,28 +167,7 @@ Item {
                     }
                 }
 
-                // Sleek Close Button
-                Rectangle {
-                    width: 32; height: 32
-                    radius: Theme.pill(height)
-                    color: closeHover.hovered ? Theme.surfaceContainerHighest : "transparent"
-                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                    Icon {
-                        anchors.centerIn: parent
-                        path: Icons.close
-                        width: 16; height: 16
-                        color: closeHover.hovered ? Theme.surfaceContent : Theme.surfaceContentVariant
-                    }
-
-                    HoverHandler { id: closeHover }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: modal.close()
-                    }
-                }
+                Item { width: 32 } // Spacer for pinned close button
             }
 
             Divider { Layout.fillWidth: true }
@@ -336,12 +350,20 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
-                    cellWidth: 54
-                    cellHeight: 54
+                    cellWidth: 62
+                    cellHeight: 62
                     model: modal.filteredSymbols
 
                     ScrollBar.vertical: ScrollBar {
+                        id: symScroll
+                        width: 4
                         policy: symbolsGrid.contentHeight > symbolsGrid.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                        contentItem: Rectangle {
+                            implicitWidth: 4
+                            radius: 2
+                            color: symScroll.pressed ? Theme.primary : (symScroll.hovered ? Theme.outline : Qt.rgba(1, 1, 1, 0.25))
+                        }
+                        background: Item {}
                     }
 
                     delegate: Item {
@@ -350,7 +372,7 @@ Item {
 
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 48; height: 48
+                            width: 56; height: 56
                             radius: Theme.radiusSm
                             color: modal.currentSymbol === modelData.id
                                 ? Theme.primaryContainer
@@ -366,7 +388,7 @@ Item {
 
                             Image {
                                 anchors.centerIn: parent
-                                width: 38; height: 38
+                                width: 44; height: 44
                                 source: "qrc:/instance-icons/" + modelData.id + ".png"
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
@@ -419,7 +441,15 @@ Item {
                     model: modal.allPresets.gradients || []
 
                     ScrollBar.vertical: ScrollBar {
+                        id: gradScroll
+                        width: 4
                         policy: gradGrid.contentHeight > gradGrid.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                        contentItem: Rectangle {
+                            implicitWidth: 4
+                            radius: 2
+                            color: gradScroll.pressed ? Theme.primary : (gradScroll.hovered ? Theme.outline : Qt.rgba(1, 1, 1, 0.25))
+                        }
+                        background: Item {}
                     }
 
                     delegate: Item {
@@ -427,6 +457,7 @@ Item {
                         height: gradGrid.cellHeight
 
                         Rectangle {
+                            id: gradCard
                             anchors.fill: parent
                             anchors.margins: 4
                             radius: Theme.radiusSm
@@ -444,12 +475,15 @@ Item {
                                 anchors.bottom: parent.bottom
                                 anchors.left: parent.left
                                 anchors.right: parent.right
-                                height: 22
-                                color: Qt.rgba(0, 0, 0, 0.6)
+                                height: 24
+                                color: Qt.rgba(0, 0, 0, 0.65)
+                                bottomLeftRadius: gradCard.radius
+                                bottomRightRadius: gradCard.radius
 
                                 Txt {
                                     anchors.centerIn: parent
                                     role: "caption"
+                                    font.pixelSize: 11
                                     text: modelData.name
                                     color: "#ffffff"
                                 }
@@ -484,7 +518,15 @@ Item {
                     model: modal.allPresets.solids || []
 
                     ScrollBar.vertical: ScrollBar {
+                        id: solidScroll
+                        width: 4
                         policy: solidGrid.contentHeight > solidGrid.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                        contentItem: Rectangle {
+                            implicitWidth: 4
+                            radius: 2
+                            color: solidScroll.pressed ? Theme.primary : (solidScroll.hovered ? Theme.outline : Qt.rgba(1, 1, 1, 0.25))
+                        }
+                        background: Item {}
                     }
 
                     delegate: Item {

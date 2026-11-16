@@ -236,26 +236,22 @@ Item {
                                 Item {
                                     width: 60; height: 60
 
-                                    // Fallback Background
+                                    // Rendered Icon with Rounded Corners
+                                    RoundedImage {
+                                        anchors.fill: parent
+                                        radius: Theme.radiusMd
+                                        source: modelData.icon_path && modelData.icon_path.length > 0
+                                            ? "file://" + modelData.icon_path
+                                            : "qrc:/instance-icons/" + (modelData.icon_config ? modelData.icon_config.symbol : "grass-block") + ".png"
+                                    }
+
+                                    // Subtle border over the image
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: Theme.radiusMd
-                                        color: Theme.surfaceContainerHighest
-                                        clip: true
-
-                                        // Rendered Icon PNG from disk
-                                        Image {
-                                            anchors.fill: parent
-                                            source: modelData.icon_path && modelData.icon_path.length > 0
-                                                ? "file://" + modelData.icon_path
-                                                : "qrc:/instance-icons/" + (modelData.icon_config ? modelData.icon_config.symbol : "grass-block") + ".png"
-                                            fillMode: Image.PreserveAspectCrop
-                                            smooth: true
-                                            cache: false
-                                        }
-
+                                        color: "transparent"
                                         border.width: 1
-                                        border.color: Qt.rgba(1, 1, 1, 0.12)
+                                        border.color: Theme.outlineVariant
                                     }
 
                                     // Hover overlay to quickly edit icon
@@ -264,7 +260,7 @@ Item {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: Theme.radiusMd
-                                        color: Qt.rgba(0, 0, 0, 0.5)
+                                        color: Qt.rgba(0, 0, 0, 0.45)
                                         visible: cardIconHover.hovered
 
                                         Icon {
@@ -273,16 +269,23 @@ Item {
                                             width: 20; height: 20
                                             color: "#ffffff"
                                         }
+                                    }
 
-                                        TapHandler {
-                                            onTapped: {
-                                                page.editingInstanceId = modelData.id
-                                                var sym = (modelData.icon_config && modelData.icon_config.symbol) ? modelData.icon_config.symbol : "grass-block"
-                                                var bg = (modelData.icon_config && modelData.icon_config.background && modelData.icon_config.background.type) ? modelData.icon_config.background.type : "gradient"
-                                                var c1 = (modelData.icon_config && modelData.icon_config.background && modelData.icon_config.background.top_color) ? modelData.icon_config.background.top_color : "#FF7E47"
-                                                var c2 = (modelData.icon_config && modelData.icon_config.background && modelData.icon_config.background.bottom_color) ? modelData.icon_config.background.bottom_color : "#631F00"
-                                                iconEditorModal.open(sym, bg, c1, c2)
+                                    TapHandler {
+                                        onTapped: {
+                                            page.editingInstanceId = modelData.id
+                                            var sym = (modelData.icon_config && modelData.icon_config.symbol) ? modelData.icon_config.symbol : "grass-block"
+                                            var rawBg = (modelData.icon_config && modelData.icon_config.background && modelData.icon_config.background.type) ? modelData.icon_config.background.type : "gradient"
+                                            var bg = (rawBg === "color" || rawBg === "solid") ? "solid" : "gradient"
+                                            var c1 = "#FF7E47"
+                                            var c2 = "#631F00"
+                                            if (modelData.icon_config && modelData.icon_config.background) {
+                                                var b = modelData.icon_config.background
+                                                if (b.color) c1 = b.color
+                                                if (b.top_color) c1 = b.top_color
+                                                if (b.bottom_color) c2 = b.bottom_color
                                             }
+                                            iconEditorModal.open(sym, bg, c1, c2)
                                         }
                                     }
                                 }

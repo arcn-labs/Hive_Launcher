@@ -94,6 +94,35 @@ Item {
             onClicked: {} // Absorb click
         }
 
+        // Close Button pinned to top-right corner of card
+        Rectangle {
+            id: closeBtn
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: 16
+            anchors.rightMargin: 16
+            width: 32; height: 32
+            radius: Theme.pill(height)
+            color: closeHover.hovered ? Theme.surfaceContainerHighest : "transparent"
+            z: 100
+            Behavior on color { ColorAnimation { duration: 120 } }
+
+            Icon {
+                anchors.centerIn: parent
+                path: Icons.close
+                width: 16; height: 16
+                color: closeHover.hovered ? Theme.surfaceContent : Theme.surfaceContentVariant
+            }
+
+            HoverHandler { id: closeHover }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: modal.close()
+            }
+        }
+
         ColumnLayout {
             width: parent.width
             spacing: 16
@@ -123,28 +152,7 @@ Item {
                     }
                 }
 
-                // Sleek Close Button
-                Rectangle {
-                    width: 32; height: 32
-                    radius: Theme.pill(height)
-                    color: closeHover.hovered ? Theme.surfaceContainerHighest : "transparent"
-                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                    Icon {
-                        anchors.centerIn: parent
-                        path: Icons.close
-                        width: 16; height: 16
-                        color: closeHover.hovered ? Theme.surfaceContent : Theme.surfaceContentVariant
-                    }
-
-                    HoverHandler { id: closeHover }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: modal.close()
-                    }
-                }
+                Item { width: 32 } // Spacer for pinned close button
             }
 
             Divider { Layout.fillWidth: true }
@@ -184,6 +192,7 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
+                        radius: Theme.radiusMd
                         color: Qt.rgba(0, 0, 0, 0.45)
                         visible: iconHover.hovered
 
