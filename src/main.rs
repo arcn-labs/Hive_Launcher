@@ -4,6 +4,7 @@
 pub mod auth;
 mod bridge;
 mod i18n;
+pub mod instance;
 mod mark;
 mod palette;
 pub mod wallpaper;

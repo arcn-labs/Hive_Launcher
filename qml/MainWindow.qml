@@ -19,6 +19,16 @@ NativeWindow {
     readonly property bool welcome: AppController.status !== "ready" || showWalkthrough
     property string page: AppController.currentPage.length > 0 ? AppController.currentPage : "home"
     property string pendingSettingsSection: ""
+    property bool pendingCreateInstance: false
+
+    function openCreateInstance() {
+        window.page = "instances"
+        if (pageLoader.item && typeof pageLoader.item.openCreateModal === "function") {
+            pageLoader.item.openCreateModal()
+        } else {
+            window.pendingCreateInstance = true
+        }
+    }
     onPageChanged: if (AppController.currentPage !== page) AppController.currentPage = page
     Connections {
         target: AppController
@@ -654,7 +664,7 @@ NativeWindow {
             iconPath: Icons.plus
             label: qsTr("New Instance")
             tonal: true
-            onClicked: window.openPairing()
+            onClicked: window.openCreateInstance()
         }
     }
 
@@ -928,6 +938,10 @@ NativeWindow {
                     if (window.pendingSettingsSection.length > 0 && "currentSection" in item) {
                         item.currentSection = window.pendingSettingsSection
                         window.pendingSettingsSection = ""
+                    }
+                    if (window.pendingCreateInstance && typeof item.openCreateModal === "function") {
+                        window.pendingCreateInstance = false
+                        item.openCreateModal()
                     }
                     if (item.pairRequested)
                         item.pairRequested.connect(window.openPairing)

@@ -73,6 +73,16 @@ pub mod qobject {
         #[qproperty(i32, device_total_ram_mb)]
         #[qproperty(f32, device_total_ram_gb)]
         #[qproperty(QString, device_total_ram_display)]
+
+        // Minecraft Instance Properties & Icon Generator
+        #[qproperty(QString, instances_json)]
+        #[qproperty(i32, instance_count)]
+        #[qproperty(QString, active_instance_id)]
+        #[qproperty(QString, active_instance_icon)]
+        #[qproperty(QString, symbols_json)]
+        #[qproperty(QString, icon_presets_json)]
+        #[qproperty(QString, available_mc_versions_json)]
+        #[qproperty(QString, available_fabric_loaders_json)]
         type AppController = super::AppControllerRust;
 
         #[qinvokable]
@@ -184,6 +194,55 @@ pub mod qobject {
         #[cxx_name = "copyToClipboard"]
         fn copy_to_clipboard(self: Pin<&mut AppController>, text: &QString);
 
+        #[qinvokable]
+        #[cxx_name = "refreshInstances"]
+        fn refresh_instances(self: Pin<&mut AppController>);
+
+        #[qinvokable]
+        #[cxx_name = "selectInstance"]
+        fn select_instance(self: Pin<&mut AppController>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "createInstance"]
+        fn create_instance(
+            self: Pin<&mut AppController>,
+            name: &QString,
+            mc_version: &QString,
+            loader: &QString,
+            loader_version: &QString,
+            symbol: &QString,
+            bg_type: &QString,
+            color1: &QString,
+            color2: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "deleteInstance"]
+        fn delete_instance(self: Pin<&mut AppController>, id: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "openInstanceFolder"]
+        fn open_instance_folder(self: Pin<&mut AppController>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "fetchMcVersions"]
+        fn fetch_mc_versions(self: Pin<&mut AppController>);
+
+        #[qinvokable]
+        #[cxx_name = "fetchFabricLoaders"]
+        fn fetch_fabric_loaders(self: Pin<&mut AppController>, mc_version: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "updateInstanceIcon"]
+        fn update_instance_icon(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            symbol: &QString,
+            bg_type: &QString,
+            color1: &QString,
+            color2: &QString,
+        ) -> bool;
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
 
@@ -259,6 +318,14 @@ pub struct AppControllerRust {
     pub device_total_ram_mb: i32,
     pub device_total_ram_gb: f32,
     pub device_total_ram_display: QString,
+    pub instances_json: QString,
+    pub instance_count: i32,
+    pub active_instance_id: QString,
+    pub active_instance_icon: QString,
+    pub symbols_json: QString,
+    pub icon_presets_json: QString,
+    pub available_mc_versions_json: QString,
+    pub available_fabric_loaders_json: QString,
 }
 
 fn detect_system_ram() -> (i32, f32, String) {
@@ -340,6 +407,14 @@ impl Default for AppControllerRust {
             device_total_ram_mb: ram_mb,
             device_total_ram_gb: ram_gb,
             device_total_ram_display: QString::from(ram_display.as_str()),
+            instances_json: QString::from("[]"),
+            instance_count: 0,
+            active_instance_id: QString::from(""),
+            active_instance_icon: QString::from(""),
+            symbols_json: QString::from(crate::instance::icon::symbols_catalog_json().as_str()),
+            icon_presets_json: QString::from(crate::instance::icon::presets_catalog_json().as_str()),
+            available_mc_versions_json: QString::from("[]"),
+            available_fabric_loaders_json: QString::from("[]"),
         }
     }
 }
@@ -390,6 +465,8 @@ impl cxx_qt::Initialize for qobject::AppController {
             }
         }
         self.as_mut().refresh_accounts();
+        self.as_mut().refresh_instances();
+        self.as_mut().fetch_mc_versions();
     }
 }
 
@@ -595,5 +672,228 @@ impl qobject::AppController {
     pub fn copy_to_clipboard(self: Pin<&mut Self>, text: &QString) {
         let s = text.to_string();
         crate::bridge::native::ffi::copy_text_to_clipboard(&s);
+    }
+
+    pub fn refresh_instances(mut self: Pin<&mut Self>) {
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let instances = runtime.block_on(instance_svc.list_instances());
+        let count = instances.len() as i32;
+        let json_str = runtime.block_on(instance_svc.instances_json());
+
+        self.as_mut().set_instance_count(count);
+        self.as_mut().set_instances_json(QString::from(json_str.as_str()));
+
+        // If no active instance selected or if current active was deleted, select first if available
+        let current_id = self.active_instance_id().to_string();
+        if let Some(first) = instances.first() {
+            if current_id.is_empty() || !instances.iter().any(|i| i.id == current_id) {
+                self.as_mut().set_active_instance_id(QString::from(first.id.as_str()));
+                self.as_mut().set_active_instance_name(QString::from(first.name.as_str()));
+                self.as_mut().set_active_instance_version(QString::from(first.mc_version.as_str()));
+                self.as_mut().set_active_instance_loader(QString::from(first.loader.display_name()));
+                let icon_path = first.icon_path.as_deref().unwrap_or("");
+                self.as_mut().set_active_instance_icon(QString::from(icon_path));
+            }
+        } else {
+            self.as_mut().set_active_instance_id(QString::from(""));
+            self.as_mut().set_active_instance_name(QString::from(""));
+            self.as_mut().set_active_instance_version(QString::from(""));
+            self.as_mut().set_active_instance_loader(QString::from(""));
+            self.as_mut().set_active_instance_icon(QString::from(""));
+        }
+    }
+
+    pub fn select_instance(mut self: Pin<&mut Self>, id: &QString) {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        if let Some(inst) = runtime.block_on(instance_svc.get_instance(&id_str)) {
+            self.as_mut().set_active_instance_id(QString::from(inst.id.as_str()));
+            self.as_mut().set_active_instance_name(QString::from(inst.name.as_str()));
+            self.as_mut().set_active_instance_version(QString::from(inst.mc_version.as_str()));
+            self.as_mut().set_active_instance_loader(QString::from(inst.loader.display_name()));
+            let icon_path = inst.icon_path.as_deref().unwrap_or("");
+            self.as_mut().set_active_instance_icon(QString::from(icon_path));
+        }
+    }
+
+    pub fn create_instance(
+        mut self: Pin<&mut Self>,
+        name: &QString,
+        mc_version: &QString,
+        loader: &QString,
+        loader_version: &QString,
+        symbol: &QString,
+        bg_type: &QString,
+        color1: &QString,
+        color2: &QString,
+    ) -> QString {
+        let name_str = name.to_string();
+        let mc_ver_str = mc_version.to_string();
+        let loader_str = loader.to_string();
+        let loader_ver_str = loader_version.to_string();
+        let symbol_str = symbol.to_string();
+        let bg_type_str = bg_type.to_string();
+        let color1_str = color1.to_string();
+        let color2_str = color2.to_string();
+
+        let loader_type = crate::instance::LoaderType::parse(&loader_str);
+        let loader_ver_opt = if loader_ver_str.trim().is_empty() {
+            None
+        } else {
+            Some(loader_ver_str.trim().to_string())
+        };
+
+        let background = if bg_type_str == "solid" || bg_type_str == "color" {
+            crate::instance::IconBackground::Color {
+                color: if color1_str.is_empty() { "#18181B".into() } else { color1_str },
+            }
+        } else {
+            crate::instance::IconBackground::LinearGradient {
+                top_color: if color1_str.is_empty() { "#FF7E47".into() } else { color1_str },
+                bottom_color: if color2_str.is_empty() { "#631F00".into() } else { color2_str },
+            }
+        };
+
+        let icon_config = crate::instance::IconConfig {
+            background,
+            symbol: if symbol_str.is_empty() { "grass-block".into() } else { symbol_str },
+        };
+
+        let params = crate::instance::CreateInstanceParams {
+            name: name_str,
+            mc_version: mc_ver_str,
+            loader: loader_type,
+            loader_version: loader_ver_opt,
+            icon_config: Some(icon_config),
+            ram_mb: None,
+        };
+
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.create_instance(params)) {
+            Ok(inst) => {
+                self.as_mut().refresh_instances();
+                self.as_mut().select_instance(&QString::from(inst.id.as_str()));
+                self.as_mut().toast(QString::from(format!("Created \"{}\"", inst.name).as_str()));
+                QString::from(inst.id.as_str())
+            }
+            Err(err) => {
+                tracing::warn!("Failed to create instance: {err}");
+                self.as_mut().toast(QString::from(format!("Error: {err}").as_str()));
+                QString::from("")
+            }
+        }
+    }
+
+    pub fn delete_instance(mut self: Pin<&mut Self>, id: &QString) -> bool {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.delete_instance(&id_str)) {
+            Ok(()) => {
+                self.as_mut().refresh_instances();
+                self.as_mut().toast(QString::from("Instance deleted"));
+                true
+            }
+            Err(err) => {
+                tracing::warn!("Failed to delete instance: {err}");
+                self.as_mut().toast(QString::from(format!("Error: {err}").as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn open_instance_folder(self: Pin<&mut Self>, id: &QString) {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let root = runtime.block_on(instance_svc.get_instances_dir());
+        let path = if id_str.is_empty() {
+            root
+        } else {
+            root.join(id_str)
+        };
+        let _ = std::process::Command::new("xdg-open")
+            .arg(&path)
+            .spawn();
+    }
+
+    pub fn fetch_mc_versions(self: Pin<&mut Self>) {
+        let instance_svc = crate::instance::global_instance_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let releases = instance_svc.versions().list_releases().await;
+            let json = serde_json::to_string(&releases).unwrap_or_else(|_| "[]".into());
+            let _ = qt_thread.queue(move |mut app| {
+                app.as_mut().set_available_mc_versions_json(QString::from(json.as_str()));
+            });
+        });
+    }
+
+    pub fn fetch_fabric_loaders(self: Pin<&mut Self>, mc_version: &QString) {
+        let mc_ver_str = mc_version.to_string();
+        let instance_svc = crate::instance::global_instance_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let loaders = instance_svc.versions().list_fabric_loaders(&mc_ver_str).await;
+            let json = serde_json::to_string(&loaders).unwrap_or_else(|_| "[]".into());
+            let _ = qt_thread.queue(move |mut app| {
+                app.as_mut().set_available_fabric_loaders_json(QString::from(json.as_str()));
+            });
+        });
+    }
+
+    pub fn update_instance_icon(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        symbol: &QString,
+        bg_type: &QString,
+        color1: &QString,
+        color2: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let symbol_str = symbol.to_string();
+        let bg_type_str = bg_type.to_string();
+        let color1_str = color1.to_string();
+        let color2_str = color2.to_string();
+
+        let background = if bg_type_str == "solid" || bg_type_str == "color" {
+            crate::instance::IconBackground::Color {
+                color: if color1_str.is_empty() { "#18181B".into() } else { color1_str },
+            }
+        } else {
+            crate::instance::IconBackground::LinearGradient {
+                top_color: if color1_str.is_empty() { "#FF7E47".into() } else { color1_str },
+                bottom_color: if color2_str.is_empty() { "#631F00".into() } else { color2_str },
+            }
+        };
+
+        let icon_config = crate::instance::IconConfig {
+            background,
+            symbol: if symbol_str.is_empty() { "grass-block".into() } else { symbol_str },
+        };
+
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.update_instance_icon(&id_str, icon_config)) {
+            Ok(inst) => {
+                self.as_mut().refresh_instances();
+                if self.active_instance_id().to_string() == inst.id {
+                    let icon_path = inst.icon_path.as_deref().unwrap_or("");
+                    self.as_mut().set_active_instance_icon(QString::from(icon_path));
+                }
+                self.as_mut().toast(QString::from("Icon updated!"));
+                true
+            }
+            Err(err) => {
+                tracing::warn!("Failed to update instance icon: {err}");
+                self.as_mut().toast(QString::from(format!("Error: {err}").as_str()));
+                false
+            }
+        }
     }
 }
