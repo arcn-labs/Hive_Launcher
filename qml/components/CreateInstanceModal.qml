@@ -11,14 +11,14 @@ Item {
     visible: false
     z: 999
 
-    property string instanceName: "Fabric 1.21.4"
+    property string instanceName: "Vanilla 1.21.4"
     property string selectedVersion: "1.21.4"
-    property string selectedLoader: "fabric" // "vanilla", "fabric", "neoforge", "forge"
+    property string selectedLoader: "vanilla" // "vanilla", "fabric", "neoforge", "forge"
     property string selectedLoaderVersion: ""
-    property string iconSymbol: "fabric"
+    property string iconSymbol: "grass-block"
     property string iconBgType: "gradient"
-    property string iconColor1: "#C084FC"
-    property string iconColor2: "#3B0764"
+    property string iconColor1: "#34D399"
+    property string iconColor2: "#064E3B"
     property bool userTypedName: false
 
     signal created(string id)
@@ -26,16 +26,15 @@ Item {
 
     function open() {
         AppController.fetchMcVersions()
-        selectedLoader = "fabric"
+        selectedLoader = "vanilla"
         selectedVersion = "1.21.4"
         selectedLoaderVersion = ""
         userTypedName = false
-        instanceName = "Fabric 1.21.4"
-        iconSymbol = "fabric"
+        instanceName = "Vanilla 1.21.4"
+        iconSymbol = "grass-block"
         iconBgType = "gradient"
-        iconColor1 = "#C084FC"
-        iconColor2 = "#3B0764"
-        AppController.fetchFabricLoaders(selectedVersion)
+        iconColor1 = "#34D399"
+        iconColor2 = "#064E3B"
         visible = true
     }
 
@@ -67,9 +66,11 @@ Item {
         }
     }
 
-    // Scrim / Backdrop
+    // Scrim / Backdrop with corner curvature matching the main page container
     Rectangle {
+        id: scrim
         anchors.fill: parent
+        topLeftRadius: Theme.fluent ? 8 : 18
         color: Qt.rgba(0, 0, 0, 0.65)
         opacity: modal.visible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: 180 } }
@@ -80,13 +81,19 @@ Item {
         }
     }
 
-    // Modal Dialog Card
-    Card {
+    // Modal Dialog Card (100% Solid elevated surface in all themes; never transparent!)
+    Rectangle {
         id: dialogCard
-        width: Math.min(parent.width - 32, 520)
+        width: Math.min(parent.width - 32, 500)
+        implicitHeight: dialogColumn.implicitHeight + 48
+        height: implicitHeight
         anchors.centerIn: parent
-        padding: 24
-        clip: false
+        radius: Theme.radiusLg
+        color: Theme.surfaceContainerHigh
+        border.width: 1
+        border.color: Theme.outlineVariant
+
+        Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
         // Background click-catcher: absorbs clicks on empty dialog space so backdrop never triggers
         MouseArea {
@@ -94,99 +101,108 @@ Item {
             onClicked: {} // Absorb click
         }
 
-        // Close Button pinned to top-right corner of card
-        Rectangle {
+        // Close Button in top right corner of card
+        IconButton {
             id: closeBtn
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: 16
             anchors.rightMargin: 16
-            width: 32; height: 32
-            radius: Theme.pill(height)
-            color: closeHover.hovered ? Theme.surfaceContainerHighest : "transparent"
+            iconPath: Icons.close
+            iconSize: 16
+            label: qsTr("Close")
             z: 100
-            Behavior on color { ColorAnimation { duration: 120 } }
-
-            Icon {
-                anchors.centerIn: parent
-                path: Icons.close
-                width: 16; height: 16
-                color: closeHover.hovered ? Theme.surfaceContent : Theme.surfaceContentVariant
-            }
-
-            HoverHandler { id: closeHover }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: modal.close()
-            }
+            onClicked: modal.close()
         }
 
         ColumnLayout {
-            width: parent.width
+            id: dialogColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: 24
+            anchors.rightMargin: 24
+            anchors.topMargin: 16
+            anchors.bottomMargin: 20
             spacing: 16
 
-            // Header Row
+            // Header Row with 3D Cube Icon and Title
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 12
 
                 Icon {
-                    path: Icons.plus
-                    width: 22; height: 22
+                    path: Icons.cube
+                    width: 24; height: 24
                     color: Theme.primary
+                    Layout.alignment: Qt.AlignVCenter
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 2
+
                     Txt {
-                        role: "title"
+                        role: "headline"
+                        size: 18
                         text: qsTr("Create New Instance")
                     }
+
                     Txt {
-                        role: "caption"
-                        muted: true
+                        role: "body"
+                        size: 12
+                        color: Theme.surfaceContentVariant
                         text: qsTr("Configure game version, mod loader, and custom icon")
                     }
                 }
 
-                Item { width: 32 } // Spacer for pinned close button
+                Item { width: 36 } // Spacer for top-right closeBtn
             }
 
             Divider { Layout.fillWidth: true }
 
-            // Instance Name Input & Clickable Icon Row
+            // Instance Name + Interactive Icon Preview
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 14
 
-                // Clickable Icon Preview Tile
-                Rectangle {
+                // Icon Preview with Click-to-Edit & rounded hover highlight
+                Item {
                     width: 58; height: 58
-                    radius: Theme.radiusMd
-                    clip: true
-                    color: modal.iconBgType === "solid" ? modal.iconColor1 : "transparent"
+                    Layout.alignment: Qt.AlignVCenter
 
-                    gradient: modal.iconBgType === "gradient" ? iconGrad : null
+                    Rectangle {
+                        id: iconBgRect
+                        anchors.fill: parent
+                        radius: Theme.radiusMd
+                        clip: true
+                        color: modal.iconBgType === "solid" ? modal.iconColor1 : "transparent"
 
-                    Gradient {
-                        id: iconGrad
-                        GradientStop { position: 0.0; color: modal.iconColor1 }
-                        GradientStop { position: 1.0; color: modal.iconColor2 }
+                        gradient: modal.iconBgType === "gradient" ? customGradient : null
+
+                        Gradient {
+                            id: customGradient
+                            orientation: Gradient.Vertical
+                            GradientStop { position: 0.0; color: modal.iconColor1 }
+                            GradientStop { position: 1.0; color: modal.iconColor2 }
+                        }
                     }
 
                     Image {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 44; height: 44
                         source: "qrc:/instance-icons/" + modal.iconSymbol + ".png"
                         fillMode: Image.PreserveAspectFit
                         smooth: true
-                        mipmap: true
                     }
 
-                    border.width: 1
-                    border.color: Theme.outlineVariant
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusMd
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+                    }
 
                     HoverHandler { id: iconHover }
 
@@ -266,14 +282,14 @@ Item {
                     onSelected: function(val) {
                         modal.selectedVersion = val
                         modal.updateAutoName()
-                        if (modal.selectedLoader === "fabric") {
-                            AppController.fetchFabricLoaders(modal.selectedVersion)
+                        if (modal.selectedLoader !== "vanilla") {
+                            AppController.fetchLoaders(modal.selectedLoader, modal.selectedVersion)
                         }
                     }
                 }
             }
 
-            // Mod Loader Selector (Sleek, not overly wide)
+            // Mod Loader Selector (Vanilla 1st, then Fabric, NeoForge, Forge)
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 6
@@ -286,10 +302,11 @@ Item {
 
                 Segmented {
                     Layout.alignment: Qt.AlignLeft
+                    trackColor: Theme.graphite ? "transparent" : (Theme.dark ? Qt.rgba(0, 0, 0, 0.32) : Qt.rgba(0, 0, 0, 0.08))
                     value: modal.selectedLoader
                     options: [
-                        { value: "fabric", label: "Fabric" },
                         { value: "vanilla", label: "Vanilla" },
+                        { value: "fabric", label: "Fabric" },
                         { value: "neoforge", label: "NeoForge" },
                         { value: "forge", label: "Forge" }
                     ]
@@ -297,42 +314,46 @@ Item {
                         modal.selectedLoader = val
                         modal.updateAutoName()
 
-                        if (val === "fabric") {
+                        if (val === "vanilla") {
+                            modal.iconSymbol = "grass-block"
+                            modal.iconBgType = "gradient"
+                            modal.iconColor1 = "#34D399"
+                            modal.iconColor2 = "#064E3B"
+                        } else if (val === "fabric") {
                             modal.iconSymbol = "fabric"
                             modal.iconBgType = "gradient"
                             modal.iconColor1 = "#C084FC"
                             modal.iconColor2 = "#3B0764"
-                            AppController.fetchFabricLoaders(modal.selectedVersion)
+                            AppController.fetchLoaders("fabric", modal.selectedVersion)
                         } else if (val === "neoforge") {
                             modal.iconSymbol = "neoforge"
                             modal.iconBgType = "gradient"
                             modal.iconColor1 = "#FB923C"
                             modal.iconColor2 = "#431407"
+                            AppController.fetchLoaders("neoforge", modal.selectedVersion)
                         } else if (val === "forge") {
                             modal.iconSymbol = "forge"
                             modal.iconBgType = "gradient"
                             modal.iconColor1 = "#60A5FA"
                             modal.iconColor2 = "#1E293B"
-                        } else if (val === "vanilla") {
-                            modal.iconSymbol = "grass-block"
-                            modal.iconBgType = "gradient"
-                            modal.iconColor1 = "#34D399"
-                            modal.iconColor2 = "#064E3B"
+                            AppController.fetchLoaders("forge", modal.selectedVersion)
                         }
                     }
                 }
             }
 
-            // Loader Version Dropdown (Fabric)
+            // Loader Version Dropdown (shown only when a modloader is selected, seamlessly contracts when hidden)
             ColumnLayout {
+                id: loaderVersionRow
                 Layout.fillWidth: true
                 spacing: 4
-                visible: modal.selectedLoader === "fabric"
+                visible: modal.selectedLoader !== "vanilla" && modal.availableLoaders.length > 0
                 z: 5
 
                 Txt {
                     role: "label"
-                    text: qsTr("Fabric Loader Version")
+                    text: modal.selectedLoader === "fabric" ? qsTr("Fabric Loader Version")
+                        : (modal.selectedLoader === "neoforge" ? qsTr("NeoForge Loader Version") : qsTr("Forge Loader Version"))
                 }
 
                 Dropdown {
@@ -377,7 +398,7 @@ Item {
                     enabled: modal.instanceName.trim().length > 0
                     onClicked: {
                         var loaderVer = modal.selectedLoaderVersion
-                        if (loaderVer.length === 0 && modal.availableLoaders.length > 0) {
+                        if (modal.selectedLoader !== "vanilla" && loaderVer.length === 0 && modal.availableLoaders.length > 0) {
                             loaderVer = modal.availableLoaders[0]
                         }
                         var id = AppController.createInstance(

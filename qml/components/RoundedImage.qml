@@ -18,7 +18,7 @@ Item {
         id: image
         anchors.fill: parent
         asynchronous: true
-        mipmap: true
+        smooth: true
         fillMode: Image.PreserveAspectCrop
         opacity: status === Image.Ready ? 1 : 0
         Behavior on opacity { enabled: !Theme.reduceMotion; NumberAnimation { duration: Theme.fadeNormal } }

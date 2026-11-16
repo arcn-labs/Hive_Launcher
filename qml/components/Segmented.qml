@@ -21,17 +21,21 @@ Rectangle {
     readonly property Item selectedItem: (selectedIndex >= 0 && selectedIndex < segRepeater.count)
         ? segRepeater.itemAt(selectedIndex) : null
 
+    property var trackColor: undefined
+
     implicitHeight: Theme.fluent ? 32 : 36
     implicitWidth: row.implicitWidth + 6
     radius: Theme.graphite ? Theme.radiusSm : Theme.pill(height)
-    color: Theme.graphite
-        ? "transparent"
-        : (Theme.fluent ? Theme.controlAltFill
-            : (Theme.glass ? Qt.rgba(1, 1, 1, Theme.dark ? 0.08 : 0.44) : Theme.surfaceContainerHigh))
-    border.width: Theme.graphite || Theme.glass || Theme.fluent ? 1 : 0
-    border.color: Theme.fluent ? Theme.controlStroke : Theme.glass
+    color: trackColor !== undefined
+        ? trackColor
+        : (Theme.graphite
+            ? "transparent"
+            : (Theme.fluent ? Theme.controlAltFill
+                : (Theme.glass ? Qt.rgba(1, 1, 1, Theme.dark ? 0.08 : 0.44) : Theme.surfaceContainerHigh)))
+    border.width: trackColor !== undefined ? 1 : (Theme.graphite || Theme.glass || Theme.fluent ? 1 : 0)
+    border.color: Theme.fluent ? Theme.controlStroke : (Theme.glass
         ? Qt.rgba(1, 1, 1, Theme.dark ? 0.18 : 0.65)
-        : Theme.outlineVariant
+        : Theme.outlineVariant)
 
     Accessible.role: Accessible.PageTabList
 

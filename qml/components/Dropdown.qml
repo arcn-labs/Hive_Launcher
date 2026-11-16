@@ -19,7 +19,44 @@ Item {
         return currentValue
     }
 
-    property bool open: false
+    readonly property bool open: popup.opened
+
+    readonly property real desiredPopupHeight: {
+        var count = dropdown.model ? dropdown.model.length : 0
+        var searchH = (count > 8) ? 44 : 0
+        var itemsH = Math.min(count * 36, 170)
+        return Math.min(220, Math.max(76, itemsH + searchH + 12))
+    }
+
+    function toggle() {
+        if (popup.opened) {
+            popup.close()
+        } else {
+            openDropdown()
+        }
+    }
+
+    function openDropdown() {
+        var rootItem = dropdown.Window.window ? dropdown.Window.window.contentItem : null
+        var winH = (dropdown.Window.window && dropdown.Window.window.height > 0) ? dropdown.Window.window.height : 640
+        var targetH = dropdown.desiredPopupHeight
+        popup.height = targetH
+
+        if (rootItem) {
+            var pt = dropdown.mapToItem(rootItem, 0, 0)
+            var spaceBelow = winH - (pt.y + dropdown.height)
+            if (spaceBelow < targetH + 16) {
+                // Not enough room below: flip upwards above the field
+                popup.y = -targetH - 4
+            } else {
+                // Plenty of room below: open downwards
+                popup.y = dropdown.height + 4
+            }
+        } else {
+            popup.y = dropdown.height + 4
+        }
+        popup.open()
+    }
 
     Rectangle {
         id: field
@@ -27,7 +64,7 @@ Item {
         radius: Theme.radiusMd
         color: Theme.surfaceContainerHighest
         border.width: dropdown.open ? 2 : 1
-        border.color: dropdown.open ? Theme.primary : (fieldHover.hovered ? Theme.outline : Theme.outlineVariant)
+        border.color: dropdown.open ? Theme.primary : (fieldMouse.containsMouse ? Theme.outline : Theme.outlineVariant)
         opacity: dropdown.enabled ? 1.0 : 0.45
 
         Behavior on border.color { ColorAnimation { duration: 120 } }
@@ -57,32 +94,30 @@ Item {
             }
         }
 
-        HoverHandler { id: fieldHover; enabled: dropdown.enabled }
-
         MouseArea {
+            id: fieldMouse
             anchors.fill: parent
             enabled: dropdown.enabled
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: dropdown.open = !dropdown.open
+            onClicked: dropdown.toggle()
         }
     }
 
     // Floating Popup Card
     Popup {
         id: popup
-        visible: dropdown.open
-        onVisibleChanged: if (!visible) dropdown.open = false
-        y: dropdown.height + 4
         width: dropdown.width
-        height: Math.min(230, Math.max(76, list.contentHeight + (searchBox.visible ? 48 : 12)))
+        height: dropdown.desiredPopupHeight
         padding: 6
         modal: true
         dim: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
+        // 100% solid, fully opaque container in all themes (never transparent!)
         background: Rectangle {
             radius: Theme.radiusMd
-            color: Theme.cardColor
+            color: Theme.surfaceContainerHighest
             border.width: 1
             border.color: Theme.outlineVariant
         }
@@ -161,12 +196,15 @@ Item {
                 }
 
                 delegate: Rectangle {
+                    id: itemRect
                     width: list.width - 6
                     height: 36
                     radius: Theme.radiusSm
-                    color: itemHover.hovered
-                        ? Theme.surfaceContainerHighest
-                        : (String(modelData) === dropdown.currentValue ? Theme.primaryContainer : "transparent")
+                    color: {
+                        if (String(modelData) === dropdown.currentValue) return Theme.primaryContainer
+                        if (itemMouse.containsMouse) return Theme.surfaceContainerHigh
+                        return "transparent"
+                    }
 
                     Behavior on color { ColorAnimation { duration: 100 } }
 
@@ -195,15 +233,15 @@ Item {
                         }
                     }
 
-                    HoverHandler { id: itemHover }
-
                     MouseArea {
+                        id: itemMouse
                         anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             dropdown.currentValue = String(modelData)
                             dropdown.selected(String(modelData))
-                            dropdown.open = false
+                            popup.close()
                         }
                     }
                 }

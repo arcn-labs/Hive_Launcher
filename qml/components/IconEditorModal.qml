@@ -87,9 +87,11 @@ Item {
         }
     }
 
-    // Scrim / Backdrop
+    // Scrim / Backdrop with corner curvature matching the main page container
     Rectangle {
+        id: scrim
         anchors.fill: parent
+        topLeftRadius: Theme.fluent ? 8 : 18
         color: Qt.rgba(0, 0, 0, 0.65)
         opacity: modal.visible ? 1.0 : 0.0
         Behavior on opacity { NumberAnimation { duration: 180 } }
@@ -100,13 +102,16 @@ Item {
         }
     }
 
-    // Modal Dialog Card
-    Card {
+    // Modal Dialog Card (100% solid, fully opaque in all themes)
+    Rectangle {
         id: dialogCard
         width: Math.min(parent.width - 32, 660)
         height: Math.min(parent.height - 40, 620)
         anchors.centerIn: parent
-        padding: 22
+        radius: Theme.radiusLg
+        color: Theme.surfaceContainerHigh
+        border.width: 1
+        border.color: Theme.outlineVariant
         clip: true
 
         // Background click-catcher: absorbs clicks on empty dialog space so backdrop never triggers
@@ -115,37 +120,26 @@ Item {
             onClicked: {} // Absorb click
         }
 
-        // Close Button pinned to top-right corner of card
-        Rectangle {
+        // Close Button in top right corner of card
+        IconButton {
             id: closeBtn
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.topMargin: 16
             anchors.rightMargin: 16
-            width: 32; height: 32
-            radius: Theme.pill(height)
-            color: closeHover.hovered ? Theme.surfaceContainerHighest : "transparent"
+            iconPath: Icons.close
+            iconSize: 16
+            label: qsTr("Close")
             z: 100
-            Behavior on color { ColorAnimation { duration: 120 } }
-
-            Icon {
-                anchors.centerIn: parent
-                path: Icons.close
-                width: 16; height: 16
-                color: closeHover.hovered ? Theme.surfaceContent : Theme.surfaceContentVariant
-            }
-
-            HoverHandler { id: closeHover }
-
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: modal.close()
-            }
+            onClicked: modal.close()
         }
 
         ColumnLayout {
             anchors.fill: parent
+            anchors.leftMargin: 22
+            anchors.rightMargin: 22
+            anchors.topMargin: 16
+            anchors.bottomMargin: 18
             spacing: 14
 
             // Header
@@ -167,7 +161,7 @@ Item {
                     }
                 }
 
-                Item { width: 32 } // Spacer for pinned close button
+                Item { width: 36 } // Spacer for top-right closeBtn
             }
 
             Divider { Layout.fillWidth: true }
@@ -209,7 +203,6 @@ Item {
                                 source: "qrc:/instance-icons/" + modal.currentSymbol + ".png"
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
-                                mipmap: true
                             }
 
                             border.width: 1
@@ -254,6 +247,7 @@ Item {
             // Compact Mode Selector Tabs (Centered, sleek)
             Segmented {
                 Layout.alignment: Qt.AlignHCenter
+                trackColor: Theme.graphite ? "transparent" : (Theme.dark ? Qt.rgba(0, 0, 0, 0.32) : Qt.rgba(0, 0, 0, 0.08))
                 value: modal.activeTab
                 options: [
                     { value: "symbols", label: qsTr("3D Symbols (%1)").arg(modal.allSymbols.length) },
@@ -392,7 +386,6 @@ Item {
                                 source: "qrc:/instance-icons/" + modelData.id + ".png"
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
-                                mipmap: true
                             }
 
                             HoverHandler { id: symHover }
@@ -419,6 +412,7 @@ Item {
                 // Compact Sub-tab Selector
                 Segmented {
                     Layout.alignment: Qt.AlignHCenter
+                    trackColor: Theme.graphite ? "transparent" : (Theme.dark ? Qt.rgba(0, 0, 0, 0.32) : Qt.rgba(0, 0, 0, 0.08))
                     value: modal.currentBgType
                     options: [
                         { value: "gradient", label: qsTr("Linear Gradient") },

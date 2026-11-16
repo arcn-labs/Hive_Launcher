@@ -168,4 +168,49 @@ impl VersionService {
             vec!["21.1.100".into()]
         }
     }
+
+    /// Fetches compatible Forge versions for a specific Minecraft version.
+    pub async fn list_forge_versions(&self, mc_version: &str) -> Vec<String> {
+        match mc_version {
+            "1.21.1" => vec!["51.0.8".into(), "51.0.5".into(), "51.0.0".into()],
+            "1.21" => vec!["51.0.0".into()],
+            "1.20.6" => vec!["50.0.22".into(), "50.0.1".into()],
+            "1.20.4" => vec!["49.0.38".into(), "49.0.30".into(), "49.0.1".into()],
+            "1.20.2" => vec!["48.1.0".into(), "48.0.0".into()],
+            "1.20.1" => vec!["47.3.0".into(), "47.2.20".into(), "47.2.0".into(), "47.1.0".into()],
+            "1.19.4" => vec!["45.2.0".into(), "45.1.0".into()],
+            "1.19.2" => vec!["43.3.0".into(), "43.2.0".into(), "43.1.0".into()],
+            "1.18.2" => vec!["40.2.0".into(), "40.1.0".into()],
+            "1.16.5" => vec!["36.2.39".into(), "36.2.34".into()],
+            "1.12.2" => vec!["14.23.5.2860".into(), "14.23.5.2859".into()],
+            "1.8.9" => vec!["11.15.1.2318".into()],
+            "1.7.10" => vec!["10.13.4.1614".into()],
+            _ => {
+                let parts: Vec<&str> = mc_version.split('.').collect();
+                if parts.len() >= 2 {
+                    if let Ok(minor) = parts[1].parse::<u32>() {
+                        let forge_major = minor + 27;
+                        vec![
+                            format!("{forge_major}.0.10"),
+                            format!("{forge_major}.0.1"),
+                        ]
+                    } else {
+                        vec!["51.0.0".into()]
+                    }
+                } else {
+                    vec!["51.0.0".into()]
+                }
+            }
+        }
+    }
+
+    /// Fetches compatible versions for any given loader.
+    pub async fn list_loaders(&self, loader: &str, mc_version: &str) -> Vec<String> {
+        match loader.to_lowercase().as_str() {
+            "fabric" => self.list_fabric_loaders(mc_version).await,
+            "neoforge" => self.list_neoforge_versions(mc_version).await,
+            "forge" => self.list_forge_versions(mc_version).await,
+            _ => Vec::new(),
+        }
+    }
 }

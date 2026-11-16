@@ -233,6 +233,10 @@ pub mod qobject {
         fn fetch_fabric_loaders(self: Pin<&mut AppController>, mc_version: &QString);
 
         #[qinvokable]
+        #[cxx_name = "fetchLoaders"]
+        fn fetch_loaders(self: Pin<&mut AppController>, loader: &QString, mc_version: &QString);
+
+        #[qinvokable]
         #[cxx_name = "updateInstanceIcon"]
         fn update_instance_icon(
             self: Pin<&mut AppController>,
@@ -834,12 +838,17 @@ impl qobject::AppController {
     }
 
     pub fn fetch_fabric_loaders(self: Pin<&mut Self>, mc_version: &QString) {
+        self.fetch_loaders(&QString::from("fabric"), mc_version);
+    }
+
+    pub fn fetch_loaders(self: Pin<&mut Self>, loader: &QString, mc_version: &QString) {
+        let loader_str = loader.to_string();
         let mc_ver_str = mc_version.to_string();
         let instance_svc = crate::instance::global_instance_service().clone();
         let runtime = crate::auth::runtime();
         let qt_thread = self.qt_thread();
         runtime.spawn(async move {
-            let loaders = instance_svc.versions().list_fabric_loaders(&mc_ver_str).await;
+            let loaders = instance_svc.versions().list_loaders(&loader_str, &mc_ver_str).await;
             let json = serde_json::to_string(&loaders).unwrap_or_else(|_| "[]".into());
             let _ = qt_thread.queue(move |mut app| {
                 app.as_mut().set_available_fabric_loaders_json(QString::from(json.as_str()));
