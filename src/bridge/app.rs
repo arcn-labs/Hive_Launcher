@@ -79,6 +79,7 @@ pub mod qobject {
         #[qproperty(i32, instance_count)]
         #[qproperty(QString, active_instance_id)]
         #[qproperty(QString, active_instance_icon)]
+        #[qproperty(i32, instance_icon_revision)]
         #[qproperty(QString, symbols_json)]
         #[qproperty(QString, icon_presets_json)]
         #[qproperty(QString, available_mc_versions_json)]
@@ -373,6 +374,7 @@ pub struct AppControllerRust {
     pub instance_count: i32,
     pub active_instance_id: QString,
     pub active_instance_icon: QString,
+    pub instance_icon_revision: i32,
     pub symbols_json: QString,
     pub icon_presets_json: QString,
     pub available_mc_versions_json: QString,
@@ -462,6 +464,7 @@ impl Default for AppControllerRust {
             instance_count: 0,
             active_instance_id: QString::from(""),
             active_instance_icon: QString::from(""),
+            instance_icon_revision: 0,
             symbols_json: QString::from(crate::instance::icon::symbols_catalog_json().as_str()),
             icon_presets_json: QString::from(crate::instance::icon::presets_catalog_json().as_str()),
             available_mc_versions_json: QString::from("[]"),
@@ -732,6 +735,8 @@ impl qobject::AppController {
         let count = instances.len() as i32;
         let json_str = runtime.block_on(instance_svc.instances_json());
 
+        let rev = self.instance_icon_revision() + 1;
+        self.as_mut().set_instance_icon_revision(rev);
         self.as_mut().set_instance_count(count);
         self.as_mut().set_instances_json(QString::from(json_str.as_str()));
 

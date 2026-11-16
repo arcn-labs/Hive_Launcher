@@ -310,15 +310,34 @@ Item {
 
                     Rectangle {
                         id: cardItem
+                        readonly property bool isHovered: cardMouse.containsMouse || starHov.containsMouse || playBtnHov.containsMouse
                         width: 172
                         height: 232
                         radius: 18
-                        color: cardMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainer
+                        color: cardItem.isHovered ? Theme.surfaceContainerHighest : Theme.surfaceContainer
                         border.width: 1
-                        border.color: cardMouse.containsMouse ? Theme.outline : Theme.outlineVariant
+                        border.color: cardItem.isHovered ? Theme.outline : Theme.outlineVariant
 
                         Behavior on color { ColorAnimation { duration: 120 } }
                         Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                        // Base Card Clicks (Left Click: Open Details, Right Click: Context Menu)
+                        MouseArea {
+                            id: cardMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+
+                            onClicked: function(mouse) {
+                                if (mouse.button === Qt.RightButton) {
+                                    contextMenu.instanceData = modelData
+                                    contextMenu.showAt(page, cardMouse, mouse.x, mouse.y)
+                                } else {
+                                    page.activeDetailInstanceId = modelData.id
+                                }
+                            }
+                        }
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -335,9 +354,15 @@ Item {
                                     id: cardIconImg
                                     anchors.fill: parent
                                     radius: 16
-                                    source: (modelData.icon_path && modelData.icon_path.length > 0)
-                                        ? "file://" + modelData.icon_path
-                                        : "qrc:/instance-icons/" + (modelData.icon_config ? modelData.icon_config.symbol : "grass-block") + ".png"
+                                    cache: false
+                                    source: {
+                                        var rev = (typeof AppController !== "undefined" && AppController.instanceIconRevision) ? AppController.instanceIconRevision : 0
+                                        if (modelData.icon_path && modelData.icon_path.length > 0) {
+                                            return "file://" + modelData.icon_path + "?rev=" + rev
+                                        }
+                                        var sym = (modelData.icon_config && modelData.icon_config.symbol) ? modelData.icon_config.symbol : "grass-block"
+                                        return "qrc:/instance-icons/" + sym + ".png"
+                                    }
                                 }
 
                                 // Border Overlay
@@ -351,13 +376,19 @@ Item {
 
                                 // Favorite Star Badge (Top-Right)
                                 Rectangle {
-                                    width: 28; height: 28
-                                    radius: 14
+                                    id: starBadge
+                                    z: 10
+                                    width: 30; height: 30
+                                    radius: 15
                                     anchors.top: parent.top
                                     anchors.right: parent.right
                                     anchors.margins: 6
-                                    color: Qt.rgba(0, 0, 0, modelData.favorite ? 0.6 : (starHov.containsMouse ? 0.5 : 0.0))
-                                    visible: modelData.favorite || cardMouse.containsMouse
+                                    color: modelData.favorite ? Qt.rgba(0, 0, 0, 0.65) : (starHov.containsMouse ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0, 0, 0, 0.35))
+                                    visible: modelData.favorite || cardItem.isHovered
+
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                    scale: starHov.pressed ? 0.9 : (starHov.containsMouse ? 1.1 : 1.0)
+                                    Behavior on scale { NumberAnimation { duration: 100 } }
 
                                     Icon {
                                         anchors.centerIn: parent
@@ -370,8 +401,10 @@ Item {
                                         id: starHov
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
+                                        onClicked: function(mouse) {
+                                            mouse.accepted = true
                                             AppController.toggleInstanceFavorite(modelData.id)
                                         }
                                     }
@@ -380,14 +413,15 @@ Item {
                                 // Floating Circular Green Play Button (Bottom-Right, On Hover)
                                 Rectangle {
                                     id: floatingPlayBtn
+                                    z: 10
                                     width: 40; height: 40
                                     radius: 20
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     anchors.margins: 8
                                     color: playBtnHov.containsMouse ? "#10E078" : "#00D26A"
-                                    opacity: cardMouse.containsMouse ? 1.0 : 0.0
-                                    scale: playBtnHov.pressed ? 0.92 : (cardMouse.containsMouse ? 1.0 : 0.8)
+                                    opacity: cardItem.isHovered ? 1.0 : 0.0
+                                    scale: playBtnHov.pressed ? 0.92 : (playBtnHov.containsMouse ? 1.08 : (cardItem.isHovered ? 1.0 : 0.8))
 
                                     Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
                                     Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutBack } }
@@ -416,8 +450,10 @@ Item {
                                         id: playBtnHov
                                         anchors.fill: parent
                                         hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
+                                        onClicked: function(mouse) {
+                                            mouse.accepted = true
                                             AppController.launchInstance(modelData.id)
                                         }
                                     }
@@ -449,27 +485,6 @@ Item {
                                         return loaderStr + " " + modelData.mc_version
                                     }
                                     elide: Text.ElideRight
-                                }
-                            }
-                        }
-
-                        // Card Clicks (Left Click: Open Details, Right Click: Context Menu)
-                        MouseArea {
-                            id: cardMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            cursorShape: Qt.PointingHandCursor
-
-                            onClicked: function(mouse) {
-                                if (mouse.button === Qt.RightButton) {
-                                    var rootPt = cardMouse.mapToItem(page, mouse.x, mouse.y)
-                                    contextMenu.instanceData = modelData
-                                    contextMenu.x = Math.min(rootPt.x, page.width - contextMenu.width - 10)
-                                    contextMenu.y = Math.min(rootPt.y, page.height - contextMenu.height - 10)
-                                    contextMenu.open()
-                                } else {
-                                    page.activeDetailInstanceId = modelData.id
                                 }
                             }
                         }
@@ -510,6 +525,7 @@ Item {
     // ============================================================
     InstanceContextMenu {
         id: contextMenu
+        parent: page
         onPlayRequested: function(id) {
             AppController.launchInstance(id)
         }

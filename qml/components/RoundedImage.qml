@@ -12,12 +12,14 @@ Item {
     property alias sourceSize: image.sourceSize
     property alias implicitImageWidth: image.implicitWidth
     property alias implicitImageHeight: image.implicitHeight
+    property alias cache: image.cache
     property real radius: Theme.radiusMd
 
     Image {
         id: image
         anchors.fill: parent
         asynchronous: true
+        cache: false
         smooth: true
         fillMode: Image.PreserveAspectCrop
         opacity: status === Image.Ready ? 1 : 0

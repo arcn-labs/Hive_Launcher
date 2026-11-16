@@ -157,9 +157,15 @@ Item {
                     RoundedImage {
                         anchors.fill: parent
                         radius: 14
-                        source: (currentInstance && currentInstance.icon_path)
-                            ? "file://" + currentInstance.icon_path
-                            : "qrc:/instance-icons/" + ((currentInstance && currentInstance.icon_config) ? currentInstance.icon_config.symbol : "grass-block") + ".png"
+                        cache: false
+                        source: {
+                            var rev = (typeof AppController !== "undefined" && AppController.instanceIconRevision) ? AppController.instanceIconRevision : 0
+                            if (currentInstance && currentInstance.icon_path && currentInstance.icon_path.length > 0) {
+                                return "file://" + currentInstance.icon_path + "?rev=" + rev
+                            }
+                            var sym = (currentInstance && currentInstance.icon_config && currentInstance.icon_config.symbol) ? currentInstance.icon_config.symbol : "grass-block"
+                            return "qrc:/instance-icons/" + sym + ".png"
+                        }
                     }
 
                     Rectangle {
@@ -201,7 +207,7 @@ Item {
                     Txt {
                         role: "headline"
                         size: 20
-                        text: currentInstance ? currentInstance.name : ""
+                        text: (currentInstance && currentInstance.name) ? currentInstance.name : ""
                         elide: Text.ElideRight
                     }
 
@@ -214,7 +220,7 @@ Item {
                         }
 
                         Chip {
-                            text: currentInstance ? currentInstance.mc_version : ""
+                            text: (currentInstance && currentInstance.mc_version) ? currentInstance.mc_version : ""
                         }
 
                         Txt {
@@ -751,7 +757,7 @@ Item {
                                     Image {
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        source: "file://" + modelData.path
+                                        source: modelData.path ? ("file://" + modelData.path) : ""
                                         fillMode: Image.PreserveAspectCrop
                                         smooth: true
                                     }
@@ -767,7 +773,7 @@ Item {
                                             anchors.rightMargin: 8
                                             verticalAlignment: Text.AlignVCenter
                                             role: "caption"
-                                            text: modelData.filename
+                                            text: modelData.filename || ""
                                             elide: Text.ElideMiddle
                                         }
                                     }
