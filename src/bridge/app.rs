@@ -2,6 +2,7 @@
 //! `AppController`: Central state and controls for the Nectar Minecraft Launcher.
 
 use std::pin::Pin;
+use cxx_qt::Threading;
 use cxx_qt_lib::QString;
 
 #[cxx_qt::bridge]
@@ -64,6 +65,11 @@ pub mod qobject {
         #[qproperty(QString, active_account_avatar)]
         #[qproperty(QString, active_account_kind)]
         #[qproperty(QString, auth_status)]
+        #[qproperty(QString, accounts_json)]
+        #[qproperty(QString, device_auth_user_code)]
+        #[qproperty(QString, device_auth_url)]
+        #[qproperty(bool, device_auth_pending)]
+        #[qproperty(QString, device_auth_error)]
         #[qproperty(i32, device_total_ram_mb)]
         #[qproperty(f32, device_total_ram_gb)]
         #[qproperty(QString, device_total_ram_display)]
@@ -155,8 +161,24 @@ pub mod qobject {
         fn login_microsoft(self: Pin<&mut AppController>) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "cancelMicrosoftLogin"]
+        fn cancel_microsoft_login(self: Pin<&mut AppController>);
+
+        #[qinvokable]
         #[cxx_name = "addOfflineAccount"]
         fn add_offline_account(self: Pin<&mut AppController>, username: QString);
+
+        #[qinvokable]
+        #[cxx_name = "selectAccount"]
+        fn select_account(self: Pin<&mut AppController>, id: QString);
+
+        #[qinvokable]
+        #[cxx_name = "removeAccount"]
+        fn remove_account(self: Pin<&mut AppController>, id: QString);
+
+        #[qinvokable]
+        #[cxx_name = "refreshAccounts"]
+        fn refresh_accounts(self: Pin<&mut AppController>);
 
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
@@ -225,6 +247,11 @@ pub struct AppControllerRust {
     pub active_account_avatar: QString,
     pub active_account_kind: QString,
     pub auth_status: QString,
+    pub accounts_json: QString,
+    pub device_auth_user_code: QString,
+    pub device_auth_url: QString,
+    pub device_auth_pending: bool,
+    pub device_auth_error: QString,
     pub device_total_ram_mb: i32,
     pub device_total_ram_gb: f32,
     pub device_total_ram_display: QString,
@@ -301,11 +328,54 @@ impl Default for AppControllerRust {
             active_account_avatar: QString::from("https://minotar.net/avatar/Steve/64.png"),
             active_account_kind: QString::from("offline"),
             auth_status: QString::from("idle"),
+            accounts_json: QString::from("[]"),
+            device_auth_user_code: QString::from(""),
+            device_auth_url: QString::from(""),
+            device_auth_pending: false,
+            device_auth_error: QString::from(""),
             device_total_ram_mb: ram_mb,
             device_total_ram_gb: ram_gb,
             device_total_ram_display: QString::from(ram_display.as_str()),
         }
     }
+}
+
+#[derive(serde::Serialize)]
+struct AccountViewModel {
+    id: String,
+    username: String,
+    kind: String,
+    avatar: String,
+    is_active: bool,
+}
+
+fn build_accounts_json() -> String {
+    let auth = crate::auth::global_auth_service();
+    let runtime = crate::auth::runtime();
+    let accounts = runtime.block_on(auth.list_accounts());
+    let default_acc = runtime.block_on(auth.default_account());
+    let default_id = default_acc.as_ref().map(|a| a.id);
+
+    let view_models: Vec<AccountViewModel> = accounts
+        .into_iter()
+        .map(|acc| {
+            let is_active = Some(acc.id) == default_id;
+            let kind = match acc.kind {
+                crate::auth::data::AccountKind::Microsoft => "microsoft",
+                crate::auth::data::AccountKind::Offline => "offline",
+            };
+            let avatar = acc.avatar_url();
+            AccountViewModel {
+                id: acc.id.to_string(),
+                username: acc.username,
+                kind: kind.to_string(),
+                avatar,
+                is_active,
+            }
+        })
+        .collect();
+
+    serde_json::to_string(&view_models).unwrap_or_else(|_| "[]".to_string())
 }
 
 impl cxx_qt::Initialize for qobject::AppController {
@@ -315,6 +385,7 @@ impl cxx_qt::Initialize for qobject::AppController {
                 self.as_mut().set_wallpaper_colors(QString::from(json.as_str()));
             }
         }
+        self.as_mut().refresh_accounts();
     }
 }
 
@@ -378,19 +449,135 @@ impl qobject::AppController {
         self.as_mut().set_launch_progress(1.0);
     }
 
-    pub fn login_microsoft(self: Pin<&mut Self>) -> QString {
-        QString::from("")
+    pub fn refresh_accounts(mut self: Pin<&mut Self>) {
+        let json = build_accounts_json();
+        self.as_mut().set_accounts_json(QString::from(json.as_str()));
+
+        let auth = crate::auth::global_auth_service();
+        let runtime = crate::auth::runtime();
+        if let Some(default_acc) = runtime.block_on(auth.default_account()) {
+            self.as_mut().set_active_account_name(QString::from(default_acc.username.as_str()));
+            self.as_mut().set_active_account_avatar(QString::from(default_acc.avatar_url().as_str()));
+            let kind_str = match default_acc.kind {
+                crate::auth::data::AccountKind::Microsoft => "microsoft",
+                crate::auth::data::AccountKind::Offline => "offline",
+            };
+            self.as_mut().set_active_account_kind(QString::from(kind_str));
+        }
     }
 
     pub fn add_offline_account(mut self: Pin<&mut Self>, username: QString) {
         let name_str = username.to_string();
         let clean = name_str.trim();
         if !clean.is_empty() {
-            let avatar = format!("https://minotar.net/avatar/{clean}/64.png");
-            self.as_mut().set_active_account_name(QString::from(clean));
-            self.as_mut().set_active_account_avatar(QString::from(avatar.as_str()));
-            self.as_mut().set_active_account_kind(QString::from("offline"));
+            let auth = crate::auth::global_auth_service();
+            let runtime = crate::auth::runtime();
+            let res = runtime.block_on(auth.add_offline_account(clean.to_string()));
+            match res {
+                Ok(account) => {
+                    self.as_mut().set_active_account_name(QString::from(account.username.as_str()));
+                    self.as_mut().set_active_account_avatar(QString::from(account.avatar_url().as_str()));
+                    self.as_mut().set_active_account_kind(QString::from("offline"));
+                    self.as_mut().refresh_accounts();
+                    self.as_mut().toast(QString::from(format!("Offline profile \"{}\" saved", account.username).as_str()));
+                }
+                Err(err) => {
+                    tracing::warn!("Failed to create offline account: {err}");
+                    self.as_mut().toast(QString::from(format!("Error: {err}").as_str()));
+                }
+            }
         }
+    }
+
+    pub fn select_account(mut self: Pin<&mut Self>, id: QString) {
+        let id_str = id.to_string();
+        if let Ok(uuid) = uuid::Uuid::parse_str(&id_str) {
+            let auth = crate::auth::global_auth_service();
+            let runtime = crate::auth::runtime();
+            let _ = runtime.block_on(auth.set_default_account(Some(uuid)));
+            self.as_mut().refresh_accounts();
+        }
+    }
+
+    pub fn remove_account(mut self: Pin<&mut Self>, id: QString) {
+        let id_str = id.to_string();
+        if let Ok(uuid) = uuid::Uuid::parse_str(&id_str) {
+            let auth = crate::auth::global_auth_service();
+            let runtime = crate::auth::runtime();
+            let _ = runtime.block_on(auth.remove_account(uuid));
+            self.as_mut().refresh_accounts();
+        }
+    }
+
+    pub fn login_microsoft(mut self: Pin<&mut Self>) -> QString {
+        let auth = crate::auth::global_auth_service();
+        let runtime = crate::auth::runtime();
+        let flow_res = runtime.block_on(auth.begin_device_login());
+
+        match flow_res {
+            Ok(device) => {
+                let code = device.user_code.clone();
+                let url = device.verification_uri.clone();
+                self.as_mut().set_device_auth_user_code(QString::from(code.as_str()));
+                self.as_mut().set_device_auth_url(QString::from(url.as_str()));
+                self.as_mut().set_device_auth_pending(true);
+                self.as_mut().set_device_auth_error(QString::from(""));
+                self.as_mut().set_auth_status(QString::from(
+                    format!("Enter code {} at {}", code, url).as_str(),
+                ));
+
+                let qt_thread = self.qt_thread();
+                let auth_service = auth.clone();
+                runtime.spawn(async move {
+                    let progress_qt = qt_thread.clone();
+                    let result = auth_service
+                        .finish_device_login(move |step_label, _current, _total| {
+                            let label = step_label.to_string();
+                            let _ = progress_qt.queue(move |mut app| {
+                                app.as_mut().set_auth_status(QString::from(label.as_str()));
+                            });
+                        })
+                        .await;
+
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().set_device_auth_pending(false);
+                        match result {
+                            Ok(account) => {
+                                app.as_mut().set_active_account_name(QString::from(account.username.as_str()));
+                                app.as_mut().set_active_account_avatar(QString::from(account.avatar_url().as_str()));
+                                app.as_mut().set_active_account_kind(QString::from("microsoft"));
+                                app.as_mut().set_auth_status(QString::from("Signed in"));
+                                app.as_mut().refresh_accounts();
+                                app.as_mut().toast(QString::from(
+                                    format!("Signed in as {}", account.username).as_str(),
+                                ));
+                            }
+                            Err(err) => {
+                                tracing::warn!("Microsoft authentication error: {err}");
+                                app.as_mut().set_device_auth_error(QString::from(err.to_string().as_str()));
+                                app.as_mut().set_auth_status(QString::from(err.to_string().as_str()));
+                            }
+                        }
+                    });
+                });
+
+                QString::from(url.as_str())
+            }
+            Err(err) => {
+                let err_msg = err.to_string();
+                self.as_mut().set_device_auth_error(QString::from(err_msg.as_str()));
+                self.as_mut().set_auth_status(QString::from(err_msg.as_str()));
+                QString::from("https://microsoft.com/link")
+            }
+        }
+    }
+
+    pub fn cancel_microsoft_login(mut self: Pin<&mut Self>) {
+        let auth = crate::auth::global_auth_service();
+        let runtime = crate::auth::runtime();
+        runtime.block_on(auth.cancel_device_login());
+        self.as_mut().set_device_auth_pending(false);
+        self.as_mut().set_auth_status(QString::from("idle"));
     }
 
     pub fn refresh_wallpaper_colors(mut self: Pin<&mut Self>) {

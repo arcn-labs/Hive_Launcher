@@ -597,6 +597,7 @@ FocusScope {
                                     }
 
                                     Button {
+                                        visible: !AppController.deviceAuthPending
                                         variant: "fill"
                                         text: qsTr("Sign In with Microsoft")
                                         iconPath: Icons.openExternal
@@ -604,6 +605,38 @@ FocusScope {
                                             var url = AppController.loginMicrosoft()
                                             if (url && url.length > 0) {
                                                 Qt.openUrlExternally(url)
+                                            }
+                                        }
+                                    }
+
+                                    // Device Code Display
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+                                        visible: AppController.deviceAuthPending && AppController.deviceAuthUserCode.length > 0
+
+                                        Txt {
+                                            text: qsTr("Enter this code in your browser at microsoft.com/link:")
+                                            role: "label"
+                                            color: Theme.surfaceContentVariant
+                                        }
+
+                                        CodeDigits {
+                                            code: AppController.deviceAuthUserCode
+                                        }
+
+                                        RowLayout {
+                                            spacing: 10
+                                            Button {
+                                                variant: "tonal"
+                                                text: qsTr("Open Browser")
+                                                iconPath: Icons.openExternal
+                                                onClicked: Qt.openUrlExternally(AppController.deviceAuthUrl.length > 0 ? AppController.deviceAuthUrl : "https://microsoft.com/link")
+                                            }
+                                            Button {
+                                                variant: "text"
+                                                text: qsTr("Cancel")
+                                                onClicked: AppController.cancelMicrosoftLogin()
                                             }
                                         }
                                     }

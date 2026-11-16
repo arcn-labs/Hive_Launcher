@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Nectar Minecraft Launcher — Main Entrypoint.
 
+pub mod auth;
 mod bridge;
 mod i18n;
 mod mark;
