@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import app.nectar
 
 // Nectar First-Run Setup & Onboarding Wizard
@@ -8,8 +9,9 @@ import app.nectar
 // 0. Welcome to Nectar
 // 1. Customize Theme & Appearance
 // 2. Choose Your Account (Online / Offline)
-// 3. Game & Memory Settings
-// 4. Ready to Play!
+// 3. Instances Directory (Default / Custom)
+// 4. Game & Memory Settings
+// 5. Ready to Play!
 FocusScope {
     id: wizard
     focus: true
@@ -18,7 +20,7 @@ FocusScope {
     signal completed()
     signal openGuideRequested()
 
-    readonly property int totalSteps: 5
+    readonly property int totalSteps: 6
     property int step: Math.max(0, Math.min(totalSteps - 1, Preferences.walkthroughStep))
 
     onStepChanged: {
@@ -32,6 +34,7 @@ FocusScope {
         qsTr("Welcome to Nectar"),
         qsTr("Customize Appearance"),
         qsTr("Choose Your Account"),
+        qsTr("Instances Directory"),
         qsTr("Game & Memory Settings"),
         qsTr("Ready to Play!")
     ]
@@ -40,9 +43,26 @@ FocusScope {
         qsTr("The modern, fast, and customizable Minecraft launcher. Let's get everything set up in a few quick steps."),
         qsTr("Choose how Nectar looks and feels on your desktop with dynamic Material You themes."),
         qsTr("Sign in with your official Microsoft account or create an offline profile to jump right in."),
+        qsTr("Choose where your Minecraft instances, modpacks, and game data will be stored."),
         qsTr("Allocate memory and fine-tune your Minecraft launch preferences."),
         qsTr("Everything is ready! You can always change any of these settings later.")
     ]
+
+    FolderDialog {
+        id: instanceFolderPicker
+        title: qsTr("Select Instances Directory")
+        currentFolder: Preferences.gameDirectory.length > 0 ? ("file://" + Preferences.gameDirectory) : ""
+        onAccepted: {
+            var urlStr = selectedFolder.toString()
+            var cleanPath = urlStr
+            if (cleanPath.startsWith("file:///")) {
+                cleanPath = Qt.platform.os === "windows" ? cleanPath.substring(8) : cleanPath.substring(7)
+            } else if (cleanPath.startsWith("file://")) {
+                cleanPath = cleanPath.substring(7)
+            }
+            Preferences.gameDirectory = cleanPath
+        }
+    }
 
     function goNext() {
         if (step === 2) {
@@ -154,6 +174,7 @@ FocusScope {
                     case 2: return step2Layout
                     case 3: return step3Layout
                     case 4: return step4Layout
+                    case 5: return step5Layout
                     default: return step0Layout
                 }
             }
@@ -242,7 +263,7 @@ FocusScope {
                                     RowLayout {
                                         spacing: 12
                                         Icon { path: Icons.bolt; width: 18; height: 18; color: Theme.primary }
-                                        Txt { text: qsTr("CurseForge & Modrinth modpack support with optimized Java launching"); role: "body" }
+                                        Txt { text: qsTr("CurseForge & Modrinth support with optimized Java launching"); role: "body" }
                                     }
                                 }
                             }
@@ -666,7 +687,7 @@ FocusScope {
                 }
 
                 // ============================================================
-                // STEP 3: GAME SETTINGS & RAM
+                // STEP 3: INSTANCES DIRECTORY
                 // ============================================================
                 Item {
                     id: step3Wrapper
@@ -679,6 +700,219 @@ FocusScope {
 
                     ColumnLayout {
                         id: step3Layout
+                        width: parent.width
+                        spacing: 16
+
+                        property string dirMode: (Preferences.gameDirectory.length > 0 && Preferences.gameDirectory !== Preferences.defaultGameDirectory) ? "custom" : "default"
+
+                        Card {
+                            Layout.fillWidth: true
+                            padding: 20
+
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 16
+
+                                // Choice: Default vs Custom location
+                                Segmented {
+                                    Layout.alignment: Qt.AlignLeft
+                                    options: [
+                                        { value: "default", label: qsTr("Default Location") },
+                                        { value: "custom", label: qsTr("Custom Location") }
+                                    ]
+                                    value: step3Layout.dirMode
+                                    onPicked: (val) => {
+                                        step3Layout.dirMode = val
+                                        if (val === "default") {
+                                            Preferences.gameDirectory = Preferences.defaultGameDirectory
+                                        }
+                                    }
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Default Location View
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 14
+                                    visible: step3Layout.dirMode === "default"
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 16
+
+                                        Rectangle {
+                                            width: 56; height: 56
+                                            radius: 16
+                                            color: Theme.primaryContainer
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                width: 32; height: 32
+                                                path: Icons.folder
+                                                color: Theme.primaryContainerContent
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+
+                                            Txt {
+                                                text: qsTr("Recommended Standard Location")
+                                                role: "title"
+                                                size: 16
+                                                weight: 600
+                                            }
+
+                                            Txt {
+                                                text: qsTr("Instances, worlds, modpacks, and shaders will be kept in your standard application directory.")
+                                                role: "caption"
+                                                color: Theme.surfaceContentVariant
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+                                    }
+
+                                    // Path display card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 46
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: 1
+                                        border.color: Theme.cardBorder
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            spacing: 10
+
+                                            Icon {
+                                                path: Icons.folder
+                                                width: 18; height: 18
+                                                color: Theme.primary
+                                            }
+
+                                            Txt {
+                                                Layout.fillWidth: true
+                                                text: Preferences.defaultGameDirectory
+                                                role: "body"
+                                                weight: 600
+                                                color: Theme.surfaceContent
+                                                elide: Text.ElideMiddle
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Custom Location View
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 14
+                                    visible: step3Layout.dirMode === "custom"
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 16
+
+                                        Rectangle {
+                                            width: 56; height: 56
+                                            radius: 16
+                                            color: Theme.secondaryContainer
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                width: 32; height: 32
+                                                path: Icons.folder
+                                                color: Theme.secondaryContainerContent
+                                            }
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+
+                                            Txt {
+                                                text: qsTr("Choose Custom Folder")
+                                                role: "title"
+                                                size: 16
+                                                weight: 600
+                                            }
+
+                                            Txt {
+                                                text: qsTr("Select an existing directory or another drive (e.g. dedicated games SSD) for storage.")
+                                                role: "caption"
+                                                color: Theme.surfaceContentVariant
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+                                    }
+
+                                    // Path input field + Browse button
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            height: 44
+                                            radius: Theme.radiusSm
+                                            color: Theme.surfaceContainerHighest
+                                            border.width: customDirInput.activeFocus ? 2 : 1
+                                            border.color: customDirInput.activeFocus ? Theme.primary : Theme.outlineVariant
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.margins: 10
+                                                spacing: 10
+
+                                                Icon {
+                                                    path: Icons.folder
+                                                    width: 18; height: 18
+                                                    color: customDirInput.activeFocus ? Theme.primary : Theme.surfaceContentVariant
+                                                }
+
+                                                TextInput {
+                                                    id: customDirInput
+                                                    Layout.fillWidth: true
+                                                    text: Preferences.gameDirectory
+                                                    font.pixelSize: 13
+                                                    color: Theme.surfaceContent
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                    selectByMouse: true
+                                                    onTextEdited: {
+                                                        Preferences.gameDirectory = text.trim()
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Button {
+                                            variant: "tonal"
+                                            text: qsTr("Browse...")
+                                            iconPath: Icons.folder
+                                            onClicked: instanceFolderPicker.open()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ============================================================
+                // STEP 4: GAME SETTINGS & RAM
+                // ============================================================
+                Item {
+                    id: step4Wrapper
+                    x: 4 * bodyFlick.width
+                    width: bodyFlick.width
+                    height: step4Layout.implicitHeight
+                    opacity: wizard.step === 4 ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
+
+                    ColumnLayout {
+                        id: step4Layout
                         width: parent.width
                         spacing: 16
 
@@ -826,19 +1060,19 @@ FocusScope {
                 }
 
                 // ============================================================
-                // STEP 4: YOU ARE SET
+                // STEP 5: READY TO PLAY!
                 // ============================================================
                 Item {
-                    id: step4Wrapper
-                    x: 4 * bodyFlick.width
+                    id: step5Wrapper
+                    x: 5 * bodyFlick.width
                     width: bodyFlick.width
-                    height: step4Layout.implicitHeight
-                    opacity: wizard.step === 4 ? 1.0 : 0.0
+                    height: step5Layout.implicitHeight
+                    opacity: wizard.step === 5 ? 1.0 : 0.0
                     visible: opacity > 0.01
                     Behavior on opacity { NumberAnimation { duration: 240 } }
 
                     ColumnLayout {
-                        id: step4Layout
+                        id: step5Layout
                         width: parent.width
                         spacing: 16
 
@@ -881,11 +1115,12 @@ FocusScope {
 
                                 Divider { Layout.fillWidth: true }
 
-                                // Summary cards (Account & RAM)
+                                // Summary cards (Account, Instances Location, RAM)
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 12
+                                    spacing: 10
 
+                                    // Account Card
                                     Rectangle {
                                         Layout.fillWidth: true
                                         height: 64
@@ -893,31 +1128,35 @@ FocusScope {
                                         color: Theme.surfaceContainerHighest
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.margins: 12
-                                            spacing: 12
+                                            anchors.margins: 10
+                                            spacing: 10
                                             Avatar {
-                                                width: 40; height: 40
+                                                width: 36; height: 36
                                                 name: AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve"
                                                 imageSource: AppController.activeAccountAvatar.length > 0
                                                     ? AppController.activeAccountAvatar
                                                     : "https://minotar.net/avatar/" + (AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve") + "/64.png"
                                             }
                                             ColumnLayout {
+                                                Layout.fillWidth: true
                                                 spacing: 2
                                                 Txt {
                                                     text: AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve"
                                                     role: "label"
                                                     weight: 600
+                                                    elide: Text.ElideRight
                                                 }
                                                 Txt {
                                                     text: AppController.activeAccountKind === "microsoft" ? qsTr("Microsoft Account") : qsTr("Offline Profile")
                                                     role: "caption"
                                                     color: Theme.surfaceContentVariant
+                                                    elide: Text.ElideRight
                                                 }
                                             }
                                         }
                                     }
 
+                                    // Instances Location Card
                                     Rectangle {
                                         Layout.fillWidth: true
                                         height: 64
@@ -925,10 +1164,41 @@ FocusScope {
                                         color: Theme.surfaceContainerHighest
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.margins: 12
-                                            spacing: 12
-                                            Icon { path: Icons.bolt; width: 24; height: 24; color: Theme.primary }
+                                            anchors.margins: 10
+                                            spacing: 10
+                                            Icon { path: Icons.folder; width: 22; height: 22; color: Theme.primary }
                                             ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+                                                Txt {
+                                                    text: qsTr("Instances")
+                                                    role: "label"
+                                                    weight: 600
+                                                }
+                                                Txt {
+                                                    Layout.fillWidth: true
+                                                    text: Preferences.gameDirectory.length > 0 ? Preferences.gameDirectory : Preferences.defaultGameDirectory
+                                                    role: "caption"
+                                                    color: Theme.surfaceContentVariant
+                                                    elide: Text.ElideMiddle
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Memory Card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 64
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            spacing: 10
+                                            Icon { path: Icons.bolt; width: 22; height: 22; color: Theme.primary }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
                                                 spacing: 2
                                                 Txt {
                                                     text: qsTr("%1 GB RAM").arg((Preferences.allocatedRamMb / 1024).toFixed(Preferences.allocatedRamMb % 1024 === 0 ? 0 : 1))
@@ -939,6 +1209,7 @@ FocusScope {
                                                     text: qsTr("Allocated of %1").arg(AppController.deviceTotalRamDisplay)
                                                     role: "caption"
                                                     color: Theme.surfaceContentVariant
+                                                    elide: Text.ElideRight
                                                 }
                                             }
                                         }

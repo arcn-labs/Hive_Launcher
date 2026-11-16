@@ -25,6 +25,7 @@ pub mod qobject {
         #[qproperty(bool, walkthrough_completed)]
         #[qproperty(i32, walkthrough_step)]
         #[qproperty(QString, game_directory)]
+        #[qproperty(QString, default_game_directory)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         #[qproperty(i32, window_x)]
@@ -71,6 +72,7 @@ pub struct PreferencesRust {
     pub walkthrough_completed: bool,
     pub walkthrough_step: i32,
     pub game_directory: QString,
+    pub default_game_directory: QString,
     pub window_width: i32,
     pub window_height: i32,
     pub window_x: i32,
@@ -93,12 +95,14 @@ impl Default for PreferencesRust {
         let seed = std::env::var("NECTAR_SEED").unwrap_or_else(|_| "wallpaper".to_string());
         let color_mode = std::env::var("NECTAR_COLOR_MODE").unwrap_or_else(|_| "system".to_string());
         let window_controls_style = std::env::var("NECTAR_WINDOW_CONTROLS_STYLE").unwrap_or_else(|_| "modern".to_string());
-        let game_dir = dirs::data_dir()
+        let default_instances_dir = dirs::data_dir()
             .unwrap_or_else(|| std::path::PathBuf::from("."))
             .join("nectar")
-            .join("minecraft")
+            .join("instances")
             .to_string_lossy()
             .to_string();
+        let game_dir = std::env::var("NECTAR_GAME_DIR")
+            .unwrap_or_else(|_| default_instances_dir.clone());
         let walkthrough_completed = std::env::var("NECTAR_WALKTHROUGH_COMPLETED")
             .map(|v| v == "1" || v == "true")
             .unwrap_or(false);
@@ -120,6 +124,7 @@ impl Default for PreferencesRust {
             walkthrough_completed,
             walkthrough_step,
             game_directory: QString::from(game_dir.as_str()),
+            default_game_directory: QString::from(default_instances_dir.as_str()),
             window_width: 1120,
             window_height: 740,
             window_x: 100,
