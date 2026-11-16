@@ -7,6 +7,7 @@ Rectangle {
     id: avatar
     property string name
     property string iconPath
+    property string imageSource: ""
     property bool emphasized: false
     // A color of its own (a contact's), in Bloom; Graphite stays ink on paper.
     property real hue: -1
@@ -24,15 +25,26 @@ Rectangle {
     readonly property color ink: Theme.graphite ? Theme.surfaceContent
                                : tinted ? Qt.hsla(hue, 0.55, Theme.dark ? 0.85 : 0.25, 1)
                                : (emphasized ? Theme.primaryContainerContent : Theme.surfaceContentVariant)
+
+    Image {
+        id: skinImage
+        visible: avatar.imageSource.length > 0 && status === Image.Ready
+        anchors.fill: parent
+        anchors.margins: 1
+        source: avatar.imageSource
+        fillMode: Image.PreserveAspectFit
+        mipmap: true
+    }
+
     Icon {
-        visible: avatar.iconPath.length > 0
+        visible: avatar.iconPath.length > 0 && (avatar.imageSource.length === 0 || skinImage.status !== Image.Ready)
         anchors.centerIn: parent
         width: avatar.width * 0.5; height: width
         path: avatar.iconPath
         color: avatar.ink
     }
     Txt {
-        visible: avatar.iconPath.length === 0
+        visible: avatar.iconPath.length === 0 && (avatar.imageSource.length === 0 || skinImage.status !== Image.Ready)
         anchors.centerIn: parent
         text: avatar.name.length > 0 ? avatar.name.charAt(0).toUpperCase() : ""
         role: "label"

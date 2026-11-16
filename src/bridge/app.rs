@@ -58,6 +58,15 @@ pub mod qobject {
         #[qproperty(QString, launch_status)]
         #[qproperty(f32, launch_progress)]
         #[qproperty(QString, wallpaper_colors)]
+
+        // Minecraft Account & Auth Properties
+        #[qproperty(QString, active_account_name)]
+        #[qproperty(QString, active_account_avatar)]
+        #[qproperty(QString, active_account_kind)]
+        #[qproperty(QString, auth_status)]
+        #[qproperty(i32, device_total_ram_mb)]
+        #[qproperty(f32, device_total_ram_gb)]
+        #[qproperty(QString, device_total_ram_display)]
         type AppController = super::AppControllerRust;
 
         #[qinvokable]
@@ -141,6 +150,14 @@ pub mod qobject {
         #[qinvokable]
         fn launch_game(self: Pin<&mut AppController>);
 
+        #[qinvokable]
+        #[cxx_name = "loginMicrosoft"]
+        fn login_microsoft(self: Pin<&mut AppController>) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "addOfflineAccount"]
+        fn add_offline_account(self: Pin<&mut AppController>, username: QString);
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
 
@@ -204,11 +221,41 @@ pub struct AppControllerRust {
     pub launch_status: QString,
     pub launch_progress: f32,
     pub wallpaper_colors: QString,
+    pub active_account_name: QString,
+    pub active_account_avatar: QString,
+    pub active_account_kind: QString,
+    pub auth_status: QString,
+    pub device_total_ram_mb: i32,
+    pub device_total_ram_gb: f32,
+    pub device_total_ram_display: QString,
+}
+
+fn detect_system_ram() -> (i32, f32, String) {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(content) = std::fs::read_to_string("/proc/meminfo") {
+            for line in content.lines() {
+                if line.starts_with("MemTotal:") {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() >= 2 {
+                        if let Ok(kb) = parts[1].parse::<u64>() {
+                            let mb = (kb / 1024) as i32;
+                            let gb = (kb as f32) / (1024.0 * 1024.0);
+                            let display = format!("{:.1} GB", gb);
+                            return (mb, gb, display);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (16384, 16.0, "16.0 GB".to_string())
 }
 
 impl Default for AppControllerRust {
     fn default() -> Self {
         let wallpaper_json = crate::wallpaper::scheme_json().unwrap_or_default();
+        let (ram_mb, ram_gb, ram_display) = detect_system_ram();
         Self {
             status: QString::from("ready"),
             error: QString::from(""),
@@ -250,6 +297,13 @@ impl Default for AppControllerRust {
             launch_status: QString::from("Ready to play"),
             launch_progress: 0.0,
             wallpaper_colors: QString::from(wallpaper_json.as_str()),
+            active_account_name: QString::from("Steve"),
+            active_account_avatar: QString::from("https://minotar.net/avatar/Steve/64.png"),
+            active_account_kind: QString::from("offline"),
+            auth_status: QString::from("idle"),
+            device_total_ram_mb: ram_mb,
+            device_total_ram_gb: ram_gb,
+            device_total_ram_display: QString::from(ram_display.as_str()),
         }
     }
 }
@@ -322,6 +376,21 @@ impl qobject::AppController {
         self.as_mut().set_is_launching(true);
         self.as_mut().set_launch_status(QString::from("Launching Minecraft..."));
         self.as_mut().set_launch_progress(1.0);
+    }
+
+    pub fn login_microsoft(self: Pin<&mut Self>) -> QString {
+        QString::from("")
+    }
+
+    pub fn add_offline_account(mut self: Pin<&mut Self>, username: QString) {
+        let name_str = username.to_string();
+        let clean = name_str.trim();
+        if !clean.is_empty() {
+            let avatar = format!("https://minotar.net/avatar/{clean}/64.png");
+            self.as_mut().set_active_account_name(QString::from(clean));
+            self.as_mut().set_active_account_avatar(QString::from(avatar.as_str()));
+            self.as_mut().set_active_account_kind(QString::from("offline"));
+        }
     }
 
     pub fn refresh_wallpaper_colors(mut self: Pin<&mut Self>) {

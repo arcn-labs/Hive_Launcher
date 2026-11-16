@@ -3,209 +3,58 @@ import QtQuick
 import QtQuick.Layouts
 import app.nectar
 
-// First-run setup walkthrough (7 steps): Welcome, Privacy, Install phone app,
-// Pair, Choose what to share, Optional setup, and You are set.
+// Nectar First-Run Setup & Onboarding Wizard
+// Steps:
+// 0. Welcome to Nectar
+// 1. Customize Theme & Appearance
+// 2. Choose Your Account (Online / Offline)
+// 3. Game & Memory Settings
+// 4. Ready to Play!
 FocusScope {
-    id: walkthrough
+    id: wizard
     focus: true
 
     property bool active: true
-    property string deviceId: ""
-    property string deviceName: ""
-
     signal completed()
     signal openGuideRequested()
 
-    readonly property int totalSteps: 7
-    // Matches the APK name on the GitHub release (see .github/workflows/release.yml).
-    readonly property string adbCommand: "adb install -r Nectarlink-" + AppController.version + "-android.apk"
+    readonly property int totalSteps: 5
     property int step: Math.max(0, Math.min(totalSteps - 1, Preferences.walkthroughStep))
-    property alias currentStep: walkthrough.step
-
-    // Primary paired device (if any) for Step 5 per-device toggles.
-    property string activeDeviceId: ""
-    property string activeDeviceName: ""
-    readonly property bool hasPairedDevice: AppController.hasDevices || activeDeviceId !== ""
-
-    property real pairJoinProgress: hasPairedDevice ? 1.0 : 0.35
-    Behavior on pairJoinProgress {
-        enabled: !Theme.reduceMotion
-        NumberAnimation { duration: 420; easing.type: Easing.OutCubic }
-    }
 
     onStepChanged: {
         if (Preferences.walkthroughStep !== step)
             Preferences.walkthroughStep = step
         if (bodyFlick)
             bodyFlick.contentY = 0
-        if (honeycombCanvas)
-            honeycombCanvas.requestPaint()
     }
-
-    onHasPairedDeviceChanged: {
-        if (honeycombCanvas)
-            honeycombCanvas.requestPaint()
-    }
-
-    onPairJoinProgressChanged: {
-        if (honeycombCanvas)
-            honeycombCanvas.requestPaint()
-    }
-
-    Connections {
-        target: Preferences
-        function onWalkthroughStepChanged() {
-            let clamped = Math.max(0, Math.min(walkthrough.totalSteps - 1, Preferences.walkthroughStep))
-            if (walkthrough.step !== clamped)
-                walkthrough.step = clamped
-        }
-        function onStartWithWindowsChanged() {
-            if (honeycombCanvas)
-                honeycombCanvas.requestPaint()
-        }
-    }
-
-    property var deviceTogglesMap: ({
-        notifications: true,
-        clipboard: true,
-        files: true,
-        messages: true,
-        calls: true,
-        media: true,
-        storage: false,
-        remote_input: false,
-        pc_mirror: false
-    })
-
-    readonly property var defaultOnLabels: [
-        qsTr("Notifications"),
-        qsTr("Clipboard"),
-        qsTr("Send files"),
-        qsTr("Now playing"),
-        qsTr("Messages and Calls"),
-        qsTr("Photos"),
-        qsTr("Find my phone")
-    ]
-
-    readonly property var optInLabels: [
-        qsTr("Screen mirroring"),
-        qsTr("Remote input"),
-        qsTr("Share PC folders")
-    ]
 
     readonly property var stepTitles: [
-        qsTr("Welcome to NectarLink"),
-        qsTr("Your data stays on your devices"),
-        qsTr("Install NectarLink on your phone"),
-        qsTr("Pair your phone and PC"),
-        qsTr("Choose what to share"),
-        qsTr("Optional setup"),
-        qsTr("You are set")
+        qsTr("Welcome to Nectar"),
+        qsTr("Customize Appearance"),
+        qsTr("Choose Your Account"),
+        qsTr("Game & Memory Settings"),
+        qsTr("Ready to Play!")
     ]
 
     readonly property var stepSubtitles: [
-        qsTr("Your Android phone and your PC, working together on your local network."),
-        qsTr("No accounts, no cloud servers, and no telemetry."),
-        qsTr("Get the Android app from GitHub Releases or install the APK over USB."),
-        qsTr("Scan the QR code from the NectarLink Android app, or pick your phone from nearby devices."),
-        qsTr("Safe features are on by default. Higher-trust access stays off until you turn it on."),
-        qsTr("Three quick checks so notifications and discovery work reliably on your PC."),
-        qsTr("Reopen it from Settings or the Command Palette.")
+        qsTr("The modern, fast, and customizable Minecraft launcher. Let's get everything set up in a few quick steps."),
+        qsTr("Choose how Nectar looks and feels on your desktop with dynamic Material You themes."),
+        qsTr("Sign in with your official Microsoft account or create an offline profile to jump right in."),
+        qsTr("Allocate memory and fine-tune your Minecraft launch preferences."),
+        qsTr("Everything is ready! You can always change any of these settings later.")
     ]
 
-    function refreshDeviceToggles() {
-        let _rev = AppController.togglesRevision
-        let count = DeviceList.count
-        if (count <= 0) {
-            activeDeviceId = ""
-            activeDeviceName = ""
-            return
-        }
-        let id = DeviceList.deviceIdAt(0) || ""
-        let name = DeviceList.deviceNameAt(0) || qsTr("Your phone")
-        activeDeviceId = id
-        activeDeviceName = name
-        if (id === "")
-            return
-        let list = AppController.deviceToggles(id)
-        let next = {
-            notifications: true,
-            clipboard: true,
-            files: true,
-            messages: true,
-            calls: true,
-            media: true,
-            storage: false,
-            remote_input: false,
-            pc_mirror: false
-        }
-        for (let i = 0; i < list.length; i++) {
-            let entry = list[i]
-            if (entry && entry.name !== undefined)
-                next[entry.name] = Boolean(entry.on)
-        }
-        deviceTogglesMap = next
-        if (honeycombCanvas)
-            honeycombCanvas.requestPaint()
-    }
-
-    function isDeviceToggleOn(name) {
-        return Boolean(deviceTogglesMap[name])
-    }
-
-    function setDeviceToggleValue(name, on) {
-        let next = Object.assign({}, deviceTogglesMap)
-        next[name] = on
-        deviceTogglesMap = next
-        if (activeDeviceId !== "")
-            AppController.setDeviceToggle(activeDeviceId, name, on)
-        if (honeycombCanvas)
-            honeycombCanvas.requestPaint()
-    }
-
-    readonly property var parsedDoctorChecks: {
-        let raw = AppController.doctorChecks
-        if (!raw || raw === "")
-            return []
-        try {
-            return JSON.parse(raw)
-        } catch (e) {
-            return []
-        }
-    }
-
-    readonly property bool doctorAllPassed: {
-        if (parsedDoctorChecks.length === 0)
-            return false
-        for (let i = 0; i < parsedDoctorChecks.length; i++) {
-            if (parsedDoctorChecks[i].outcome !== "ok")
-                return false
-        }
-        return true
-    }
-
-    readonly property string doctorSummaryLabel: {
-        if (AppController.doctorBusy)
-            return qsTr("Checking firewall and local network...")
-        if (parsedDoctorChecks.length === 0)
-            return Qt.platform.os === "linux"
-                ? qsTr("Run a quick check to verify your firewall and local discovery.")
-                : qsTr("Run a quick check to verify Windows Firewall and local discovery.")
-        let problems = 0
-        for (let i = 0; i < parsedDoctorChecks.length; i++) {
-            if (parsedDoctorChecks[i].outcome !== "ok")
-                problems++
-        }
-        return problems === 0
-            ? qsTr("All network and firewall checks passed.")
-            : (problems + (problems === 1 ? " item needs attention." : " items need attention."))
-    }
-
     function goNext() {
+        if (step === 2) {
+            // If on account step and offline username typed but not yet saved, save it
+            if (offlineUsernameInput.text.trim().length > 0 && AppController.activeAccountName.length === 0) {
+                AppController.addOfflineAccount(offlineUsernameInput.text.trim())
+            }
+        }
         if (step < totalSteps - 1) {
             step = step + 1
         } else {
-            finishWalkthrough()
+            finishWizard()
         }
     }
 
@@ -214,1508 +63,883 @@ FocusScope {
             step = step - 1
     }
 
-    function skipWalkthrough() {
+    function finishWizard() {
         Preferences.walkthroughCompleted = true
-        walkthrough.completed()
+        wizard.completed()
     }
 
-    function finishWalkthrough() {
-        Preferences.walkthroughCompleted = true
-        walkthrough.completed()
-    }
-
-    function finishAndOpenGuide() {
-        Preferences.walkthroughCompleted = true
-        walkthrough.openGuideRequested()
-    }
-
-    Component.onCompleted: {
-        refreshDeviceToggles()
-        AppController.refreshToastsEnabled()
-    }
-
-    Connections {
-        target: AppController
-        function onHasDevicesChanged() { walkthrough.refreshDeviceToggles() }
-        function onTogglesRevisionChanged() { walkthrough.refreshDeviceToggles() }
-        function onToastsEnabledChanged() {
-            if (honeycombCanvas)
-                honeycombCanvas.requestPaint()
-        }
-        function onDoctorChecksChanged() {
-            if (honeycombCanvas)
-                honeycombCanvas.requestPaint()
-        }
-    }
-
-    Connections {
-        target: Theme
-        function onDarkChanged() {
-            if (honeycombCanvas)
-                honeycombCanvas.requestPaint()
-        }
-    }
-
-    Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
-            skipWalkthrough()
-            event.accepted = true
-        } else if (event.key === Qt.Key_Right && (event.modifiers & Qt.AltModifier)) {
-            goNext()
-            event.accepted = true
-        } else if (event.key === Qt.Key_Left && (event.modifiers & Qt.AltModifier)) {
-            goBack()
-            event.accepted = true
-        }
-    }
-
+    // Main layout
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: 28
-        anchors.rightMargin: 28
-        anchors.topMargin: Theme.topBarHeight + 4
-        anchors.bottomMargin: 20
-        spacing: 16
+        anchors.leftMargin: 36
+        anchors.rightMargin: 36
+        anchors.bottomMargin: 28
+        anchors.topMargin: 52
+        spacing: 20
 
-        // Single top progress header: 7-segment progress bar + Skip setup action
+        // Top bar: Step indicators & Skip button
         RowLayout {
             Layout.fillWidth: true
-            spacing: 16
+            spacing: 8
 
-            RowLayout {
-                id: progressTrack
-                Layout.fillWidth: true
-                spacing: 6
-                Accessible.role: Accessible.ProgressBar
-                Accessible.name: qsTr("Step %1 of %2").arg(walkthrough.currentStep + 1).arg(walkthrough.totalSteps)
-
+            // Step Indicator Dots
+            Row {
+                spacing: 8
+                Layout.alignment: Qt.AlignVCenter
                 Repeater {
-                    model: walkthrough.totalSteps
-                    delegate: Rectangle {
-                        required property int index
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 6
-                        implicitWidth: 64
-                        implicitHeight: 6
-                        radius: 3
-                        color: index < walkthrough.step
-                            ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.55)
-                            : (index === walkthrough.step ? Theme.primary : Theme.surfaceContainerHighest)
-
-                        Behavior on color {
-                            enabled: !Theme.reduceMotion
-                            ColorAnimation { duration: Theme.fadeFast }
-                        }
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Go to step %1: %2").arg(index + 1).arg(walkthrough.stepTitles[index])
-                        Accessible.onPressAction: walkthrough.step = index
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.topMargin: -6
-                            anchors.bottomMargin: -6
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: walkthrough.step = parent.index
-                        }
+                    model: wizard.totalSteps
+                    Rectangle {
+                        width: index === wizard.step ? 24 : 8
+                        height: 8
+                        radius: 4
+                        color: index <= wizard.step ? Theme.primary : Theme.surfaceContainerHighest
+                        Behavior on width { NumberAnimation { duration: Theme.fadeFast; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
                     }
                 }
             }
 
+            Item { Layout.fillWidth: true }
+
+            // Skip Setup Button
             Button {
-                text: qsTr("Skip setup")
-                variant: "tonal"
+                variant: "text"
                 size: "sm"
-                visible: walkthrough.step < walkthrough.totalSteps - 1
-                Accessible.name: qsTr("Skip setup walkthrough")
-                onClicked: walkthrough.skipWalkthrough()
+                text: qsTr("Skip Setup")
+                visible: wizard.step < wizard.totalSteps - 1
+                onClicked: wizard.finishWizard()
             }
         }
 
-        // Scrollable, vertically centered step content area
+        // Header: Title & Subtitle with smooth fade animation
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Txt {
+                Layout.fillWidth: true
+                text: wizard.stepTitles[wizard.step]
+                role: "headline"
+                size: 24
+                weight: 700
+            }
+
+            Txt {
+                Layout.fillWidth: true
+                text: wizard.stepSubtitles[wizard.step]
+                role: "body"
+                color: Theme.surfaceContentVariant
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        // Scrollable Body Content
         Flickable {
             id: bodyFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
-            contentHeight: Math.max(height, contentColumn.implicitHeight + 16)
+            contentHeight: currentItem ? currentItem.implicitHeight + 20 : 400
             clip: true
             boundsBehavior: Flickable.StopAtBounds
 
-            ColumnLayout {
-                id: contentColumn
-                width: Math.min(bodyFlick.width, 640)
-                x: Math.floor((bodyFlick.width - width) / 2)
-                y: Math.max(4, Math.floor((bodyFlick.height - implicitHeight) / 2))
-                spacing: 12
+            Behavior on contentHeight {
+                NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
+            }
 
-                // Unified Honeycomb Cell Stage (fixed height across all 7 steps)
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 148
-                    implicitWidth: 640
-                    implicitHeight: 148
-                    radius: Theme.radiusLg
-                    color: Theme.surfaceContainerLow
-                    border.width: 1
-                    border.color: Theme.outlineVariant
+            readonly property Item currentItem: {
+                switch (wizard.step) {
+                    case 0: return step0Layout
+                    case 1: return step1Layout
+                    case 2: return step2Layout
+                    case 3: return step3Layout
+                    case 4: return step4Layout
+                    default: return step0Layout
+                }
+            }
 
-                    Canvas {
-                        id: honeycombCanvas
-                        anchors.fill: parent
-                        implicitWidth: 640
-                        implicitHeight: 148
+            // Animated Horizontal Sliding Carousel Track
+            Item {
+                id: slidesTrack
+                width: bodyFlick.width * wizard.totalSteps
+                height: bodyFlick.contentHeight
+                x: -wizard.step * bodyFlick.width
 
-                        function drawHex(ctx, cx, cy, r) {
-                            ctx.beginPath()
-                            for (let i = 0; i < 6; i++) {
-                                let angle = (Math.PI / 3) * i - Math.PI / 6
-                                let px = cx + r * Math.cos(angle)
-                                let py = cy + r * Math.sin(angle)
-                                if (i === 0)
-                                    ctx.moveTo(px, py)
-                                else
-                                    ctx.lineTo(px, py)
-                            }
-                            ctx.closePath()
-                        }
-
-                        function drawStyledHex(ctx, cx, cy, r, fillStyle, strokeStyle, lineWidth) {
-                            drawHex(ctx, cx, cy, r)
-                            if (fillStyle) {
-                                ctx.fillStyle = fillStyle
-                                ctx.fill()
-                            }
-                            if (strokeStyle) {
-                                ctx.strokeStyle = strokeStyle
-                                ctx.lineWidth = lineWidth || 1.5
-                                ctx.stroke()
-                            }
-                        }
-
-                        function drawPhoneGlyph(ctx, cx, cy, color) {
-                            ctx.strokeStyle = color
-                            ctx.lineWidth = 1.8
-                            ctx.beginPath()
-                            ctx.roundedRect(cx - 9, cy - 15, 18, 30, 3, 3)
-                            ctx.stroke()
-                            ctx.fillStyle = color
-                            ctx.beginPath()
-                            ctx.arc(cx, cy + 10, 1.4, 0, Math.PI * 2)
-                            ctx.fill()
-                        }
-
-                        function drawPcGlyph(ctx, cx, cy, color) {
-                            ctx.strokeStyle = color
-                            ctx.lineWidth = 1.8
-                            ctx.beginPath()
-                            ctx.roundedRect(cx - 16, cy - 13, 32, 21, 3, 3)
-                            ctx.stroke()
-                            ctx.beginPath()
-                            ctx.moveTo(cx - 7, cy + 13)
-                            ctx.lineTo(cx + 7, cy + 13)
-                            ctx.moveTo(cx, cy + 8)
-                            ctx.lineTo(cx, cy + 13)
-                            ctx.stroke()
-                        }
-
-                        function drawCheckGlyph(ctx, cx, cy, scale, color) {
-                            ctx.strokeStyle = color
-                            ctx.lineWidth = 2.2
-                            ctx.lineCap = "round"
-                            ctx.lineJoin = "round"
-                            ctx.beginPath()
-                            ctx.moveTo(cx - 6 * scale, cy + 0.5 * scale)
-                            ctx.lineTo(cx - 1.5 * scale, cy + 5 * scale)
-                            ctx.lineTo(cx + 6.5 * scale, cy - 4.5 * scale)
-                            ctx.stroke()
-                        }
-
-                        onPaint: {
-                            let ctx = getContext("2d")
-                            ctx.reset()
-                            let w = width
-                            let h = height
-                            let cy = h / 2
-                            let clusterX = w * 0.24
-                            let cx = w * 0.62
-
-                            let primaryHex = Theme.primary.toString()
-                            let primarySoft = Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18).toString()
-                            let primaryGlow = Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.32).toString()
-                            let surfaceCell = Theme.surfaceContainerHigh.toString()
-                            let outlineCell = Theme.outlineVariant.toString()
-                            let mutedColor = Theme.surfaceContentVariant.toString()
-
-                            // Left: 7-cell honeycomb cluster (6 outer ring + 1 center cell) filling as steps complete
-                            let ringDist = 29
-                            let cellR = 14
-                            for (let s = 0; s < 7; s++) {
-                                let hx = clusterX
-                                let hy = cy
-                                if (s < 6) {
-                                    let ang = (Math.PI / 3) * s - Math.PI / 2
-                                    hx = clusterX + ringDist * Math.cos(ang)
-                                    hy = cy + ringDist * Math.sin(ang)
-                                }
-                                let isDone = s < walkthrough.step
-                                let isCurr = s === walkthrough.step
-                                drawStyledHex(
-                                    ctx,
-                                    hx,
-                                    hy,
-                                    isCurr ? cellR + 1.5 : cellR,
-                                    isCurr ? primaryHex : (isDone ? primarySoft : surfaceCell),
-                                    (isCurr || isDone) ? primaryHex : outlineCell,
-                                    isCurr ? 2.0 : 1.4
-                                )
-                                if (isDone) {
-                                    drawCheckGlyph(ctx, hx, hy, 0.55, primaryHex)
-                                } else if (isCurr) {
-                                    ctx.fillStyle = Theme.primaryContent.toString()
-                                    ctx.beginPath()
-                                    ctx.arc(hx, hy, 2.6, 0, Math.PI * 2)
-                                    ctx.fill()
-                                }
-                            }
-
-                            // Subtle divider line between 7-cell cluster and active step motif
-                            ctx.strokeStyle = Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.45).toString()
-                            ctx.lineWidth = 1.0
-                            ctx.beginPath()
-                            ctx.moveTo(w * 0.40, cy - 38)
-                            ctx.lineTo(w * 0.40, cy + 38)
-                            ctx.stroke()
-
-                            if (walkthrough.step === 0) {
-                                // Step 0: Phone hex + glowing honeycomb bridge + PC hex
-                                ctx.strokeStyle = primaryGlow
-                                ctx.lineWidth = 2.0
-                                ctx.beginPath()
-                                ctx.moveTo(cx - 64, cy)
-                                ctx.lineTo(cx + 64, cy)
-                                ctx.stroke()
-
-                                drawStyledHex(ctx, cx - 88, cy, 32, primarySoft, primaryHex, 2.0)
-                                drawPhoneGlyph(ctx, cx - 88, cy, primaryHex)
-
-                                drawStyledHex(ctx, cx, cy, 18, surfaceCell, primaryHex, 1.8)
-                                drawStyledHex(ctx, cx, cy, 7, primaryHex, primaryHex, 1.0)
-
-                                drawStyledHex(ctx, cx + 88, cy, 32, primarySoft, primaryHex, 2.0)
-                                drawPcGlyph(ctx, cx + 88, cy, primaryHex)
-                            } else if (walkthrough.step === 1) {
-                                // Step 1: 3 interlocking security honeycomb cells (QUIC, DPAPI+Keystore, Local LAN)
-                                let triad = [
-                                    { x: cx - 54, y: cy + 6 },
-                                    { x: cx, y: cy - 10 },
-                                    { x: cx + 54, y: cy + 6 }
-                                ]
-                                ctx.strokeStyle = primaryGlow
-                                ctx.lineWidth = 2.0
-                                ctx.beginPath()
-                                ctx.moveTo(triad[0].x, triad[0].y)
-                                ctx.lineTo(triad[1].x, triad[1].y)
-                                ctx.lineTo(triad[2].x, triad[2].y)
-                                ctx.stroke()
-
-                                for (let i = 0; i < triad.length; i++) {
-                                    let isCenter = i === 1
-                                    drawStyledHex(
-                                        ctx,
-                                        triad[i].x,
-                                        triad[i].y,
-                                        isCenter ? 31 : 26,
-                                        isCenter ? primarySoft : surfaceCell,
-                                        primaryHex,
-                                        isCenter ? 2.2 : 1.6
-                                    )
-                                }
-                                // Lock glyph in center cell
-                                ctx.strokeStyle = primaryHex
-                                ctx.lineWidth = 1.8
-                                ctx.beginPath()
-                                ctx.arc(cx, cy - 14, 6, Math.PI, 0, false)
-                                ctx.stroke()
-                                ctx.beginPath()
-                                ctx.roundedRect(cx - 8, cy - 14, 16, 13, 2.5, 2.5)
-                                ctx.stroke()
-                                drawCheckGlyph(ctx, cx - 54, cy + 6, 0.85, primaryHex)
-                                drawCheckGlyph(ctx, cx + 54, cy + 6, 0.85, primaryHex)
-                            } else if (walkthrough.step === 2) {
-                                // Step 2: APK package cell to Phone hex cell
-                                ctx.strokeStyle = primaryGlow
-                                ctx.lineWidth = 2.0
-                                ctx.beginPath()
-                                ctx.moveTo(cx - 52, cy)
-                                ctx.lineTo(cx + 52, cy)
-                                ctx.stroke()
-
-                                drawStyledHex(ctx, cx - 68, cy, 28, surfaceCell, primaryHex, 1.8)
-                                ctx.strokeStyle = primaryHex
-                                ctx.lineWidth = 2.0
-                                ctx.lineCap = "round"
-                                ctx.beginPath()
-                                ctx.moveTo(cx - 68, cy - 9)
-                                ctx.lineTo(cx - 68, cy + 7)
-                                ctx.moveTo(cx - 74, cy + 1)
-                                ctx.lineTo(cx - 68, cy + 7)
-                                ctx.lineTo(cx - 62, cy + 1)
-                                ctx.stroke()
-
-                                drawStyledHex(ctx, cx + 68, cy, 32, primarySoft, primaryHex, 2.2)
-                                drawPhoneGlyph(ctx, cx + 68, cy, primaryHex)
-                            } else if (walkthrough.step === 3) {
-                                // Step 3: Pairing dual honeycomb cells joining together
-                                let offset = 76 - (walkthrough.pairJoinProgress * 42)
-                                ctx.strokeStyle = primaryGlow
-                                ctx.lineWidth = 2.2
-                                ctx.beginPath()
-                                ctx.moveTo(cx - offset, cy)
-                                ctx.lineTo(cx + offset, cy)
-                                ctx.stroke()
-
-                                drawStyledHex(ctx, cx - offset, cy, 32, primarySoft, primaryHex, 2.0)
-                                drawPhoneGlyph(ctx, cx - offset, cy, primaryHex)
-
-                                drawStyledHex(ctx, cx + offset, cy, 32, primarySoft, primaryHex, 2.0)
-                                drawPcGlyph(ctx, cx + offset, cy, primaryHex)
-
-                                if (walkthrough.hasPairedDevice) {
-                                    drawStyledHex(ctx, cx, cy, 15, primaryHex, primaryHex, 1.5)
-                                    drawCheckGlyph(ctx, cx, cy, 0.85, Theme.primaryContent.toString())
-                                }
-                            } else if (walkthrough.step === 4) {
-                                // Step 4: 7 default-on amber hex cells + 3 opt-in outlined hex cells
-                                let leftCluster = [
-                                    [-102, -16], [-72, -16], [-42, -16],
-                                    [-87, 13],   [-57, 13],  [-27, 13],
-                                    [-117, 13]
-                                ]
-                                for (let i = 0; i < leftCluster.length; i++) {
-                                    drawStyledHex(
-                                        ctx,
-                                        cx + leftCluster[i][0],
-                                        cy + leftCluster[i][1],
-                                        14,
-                                        primarySoft,
-                                        primaryHex,
-                                        1.6
-                                    )
-                                }
-                                let rightCluster = [
-                                    [46, -13], [80, -13], [63, 15]
-                                ]
-                                let optKeys = ["pc_mirror", "remote_input", "storage"]
-                                for (let j = 0; j < rightCluster.length; j++) {
-                                    let activeOpt = walkthrough.hasPairedDevice && walkthrough.isDeviceToggleOn(optKeys[j])
-                                    drawStyledHex(
-                                        ctx,
-                                        cx + rightCluster[j][0],
-                                        cy + rightCluster[j][1],
-                                        15,
-                                        activeOpt ? primarySoft : surfaceCell,
-                                        activeOpt ? primaryHex : outlineCell,
-                                        1.6
-                                    )
-                                    ctx.fillStyle = activeOpt ? primaryHex : mutedColor
-                                    ctx.beginPath()
-                                    ctx.arc(cx + rightCluster[j][0], cy + rightCluster[j][1], 2.5, 0, Math.PI * 2)
-                                    ctx.fill()
-                                }
-                            } else if (walkthrough.step === 5) {
-                                // Step 5: 3 linked check hex cells (Toasts, Startup, Firewall)
-                                let checks = [
-                                    { x: cx - 72, y: cy, ok: AppController.toastsEnabled },
-                                    { x: cx, y: cy, ok: Preferences.startWithWindows },
-                                    { x: cx + 72, y: cy, ok: walkthrough.doctorAllPassed }
-                                ]
-                                ctx.strokeStyle = outlineCell
-                                ctx.lineWidth = 1.8
-                                ctx.beginPath()
-                                ctx.moveTo(checks[0].x, checks[0].y)
-                                ctx.lineTo(checks[2].x, checks[2].y)
-                                ctx.stroke()
-
-                                for (let k = 0; k < checks.length; k++) {
-                                    let c = checks[k]
-                                    drawStyledHex(
-                                        ctx,
-                                        c.x,
-                                        c.y,
-                                        27,
-                                        c.ok ? primarySoft : surfaceCell,
-                                        c.ok ? primaryHex : outlineCell,
-                                        c.ok ? 2.0 : 1.5
-                                    )
-                                    drawCheckGlyph(ctx, c.x, c.y, 0.95, c.ok ? primaryHex : mutedColor)
-                                }
-                            } else {
-                                // Step 6: Phone + PC linked into completed honeycomb check cell
-                                ctx.strokeStyle = primaryHex
-                                ctx.lineWidth = 2.2
-                                ctx.beginPath()
-                                ctx.moveTo(cx - 76, cy)
-                                ctx.lineTo(cx + 76, cy)
-                                ctx.stroke()
-
-                                drawStyledHex(ctx, cx - 76, cy, 30, primarySoft, primaryHex, 2.0)
-                                drawPhoneGlyph(ctx, cx - 76, cy, primaryHex)
-
-                                drawStyledHex(ctx, cx, cy, 24, primaryHex, primaryHex, 2.0)
-                                drawCheckGlyph(ctx, cx, cy, 1.05, Theme.primaryContent.toString())
-
-                                drawStyledHex(ctx, cx + 76, cy, 30, primarySoft, primaryHex, 2.0)
-                                drawPcGlyph(ctx, cx + 76, cy, primaryHex)
-                            }
-                        }
+                Behavior on x {
+                    NumberAnimation {
+                        duration: 320
+                        easing.type: Easing.OutCubic
                     }
                 }
 
-                // Consistent Step Title and Subtitle block
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-
-                    Txt {
-                        Layout.fillWidth: true
-                        text: walkthrough.stepTitles[walkthrough.step] || ""
-                        role: "headline"
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Txt {
-                        Layout.fillWidth: true
-                        text: walkthrough.stepSubtitles[walkthrough.step] || ""
-                        role: "body"
-                        color: Theme.surfaceContentVariant
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                // Single Unified Card per step
-                Card {
-                    Layout.fillWidth: true
-                    padding: 18
-                    implicitHeight: stepCardBody.implicitHeight + padding * 2
+                // ============================================================
+                // STEP 0: WELCOME
+                // ============================================================
+                Item {
+                    id: step0Wrapper
+                    x: 0 * bodyFlick.width
+                    width: bodyFlick.width
+                    height: step0Layout.implicitHeight
+                    opacity: wizard.step === 0 ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
 
                     ColumnLayout {
-                        id: stepCardBody
+                        id: step0Layout
                         width: parent.width
-                        height: implicitHeight
-                        spacing: 14
+                        spacing: 20
 
-                        // STEP 0: Welcome
-                        ColumnLayout {
+                        Card {
                             Layout.fillWidth: true
-                            spacing: 14
-                            visible: walkthrough.step === 0
+                            padding: 24
 
-                            GridLayout {
-                                Layout.fillWidth: true
-                                columns: width >= 480 ? 2 : 1
-                                columnSpacing: 12
-                                rowSpacing: 12
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 16
 
-                                Repeater {
-                                    model: [
-                                        {
-                                            icon: Icons.bell,
-                                            title: qsTr("Notifications and Calls"),
-                                            body: qsTr("Reply to notifications, read SMS threads, and answer calls from your PC.")
-                                        },
-                                        {
-                                            icon: Icons.send,
-                                            title: qsTr("Clipboard and Send files"),
-                                            body: qsTr("Copy text or images once, or drop files and folders at full Wi-Fi speed.")
-                                        },
-                                        {
-                                            icon: Icons.mirror,
-                                            title: qsTr("Mirroring, Camera, and Audio"),
-                                            body: qsTr("Stream your phone screen, use your phone as a webcam, or route PC audio.")
-                                        },
-                                        {
-                                            icon: Icons.lock,
-                                            title: qsTr("Direct local QUIC link"),
-                                            body: qsTr("Everything runs directly between your devices with zero cloud accounts.")
+                                RowLayout {
+                                    spacing: 16
+                                    Rectangle {
+                                        width: 56; height: 56
+                                        radius: 16
+                                        color: Theme.primaryContainer
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            width: 32; height: 32
+                                            path: Icons.sparkle
+                                            color: Theme.primaryContainerContent
                                         }
-                                    ]
+                                    }
+                                    ColumnLayout {
+                                        spacing: 4
+                                        Txt {
+                                            text: qsTr("Welcome to Nectar")
+                                            role: "title"
+                                            size: 18
+                                        }
+                                        Txt {
+                                            text: qsTr("Next-gen Minecraft launcher built with Rust & Qt Quick")
+                                            role: "caption"
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
+                                }
 
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        implicitWidth: 260
-                                        implicitHeight: tileCol.implicitHeight + 24
-                                        radius: Theme.radiusMd
-                                        color: Theme.surfaceContainerLow
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
+                                Divider { Layout.fillWidth: true }
 
-                                        RowLayout {
-                                            anchors.fill: parent
-                                            anchors.margins: 12
-                                            spacing: 12
+                                ColumnLayout {
+                                    spacing: 12
+                                    RowLayout {
+                                        spacing: 12
+                                        Icon { path: Icons.palette; width: 18; height: 18; color: Theme.primary }
+                                        Txt { text: qsTr("Dynamic wallpaper-based colors and glass themes"); role: "body" }
+                                    }
+                                    RowLayout {
+                                        spacing: 12
+                                        Icon { path: Icons.person; width: 18; height: 18; color: Theme.primary }
+                                        Txt { text: qsTr("Support for official Microsoft & Offline player accounts"); role: "body" }
+                                    }
+                                    RowLayout {
+                                        spacing: 12
+                                        Icon { path: Icons.bolt; width: 18; height: 18; color: Theme.primary }
+                                        Txt { text: qsTr("CurseForge & Modrinth modpack support with optimized Java launching"); role: "body" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
-                                            Rectangle {
-                                                Layout.preferredWidth: 34
-                                                Layout.preferredHeight: 34
-                                                implicitWidth: 34
-                                                implicitHeight: 34
-                                                Layout.alignment: Qt.AlignTop
-                                                radius: 10
-                                                color: Theme.primaryContainer
+                // ============================================================
+                // STEP 1: APPEARANCE & THEME
+                // ============================================================
+                Item {
+                    id: step1Wrapper
+                    x: 1 * bodyFlick.width
+                    width: bodyFlick.width
+                    height: step1Layout.implicitHeight
+                    opacity: wizard.step === 1 ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
+
+                    ColumnLayout {
+                        id: step1Layout
+                        width: parent.width
+                        spacing: 16
+
+                        Card {
+                            Layout.fillWidth: true
+                            padding: 20
+
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 14
+
+                                // Theme Selector
+                                ListRow {
+                                    Layout.fillWidth: true
+                                    iconPath: Icons.palette
+                                    title: qsTr("Theme")
+                                    Segmented {
+                                        options: [
+                                            { value: "bloom", label: qsTr("Bloom") },
+                                            { value: "glass", label: qsTr("Glass") },
+                                            { value: "hive", label: qsTr("Hive") },
+                                            { value: "graphite", label: qsTr("Graphite") }
+                                        ]
+                                        value: Preferences.theme
+                                        onPicked: (val) => Preferences.theme = val
+                                    }
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Mode Selector
+                                ListRow {
+                                    Layout.fillWidth: true
+                                    iconPath: Icons.moon
+                                    title: qsTr("Color Mode")
+                                    Segmented {
+                                        options: [
+                                            { value: "system", label: qsTr("System") },
+                                            { value: "light", label: qsTr("Light") },
+                                            { value: "dark", label: qsTr("Dark") }
+                                        ]
+                                        value: Preferences.colorMode
+                                        onPicked: (val) => Preferences.colorMode = val
+                                    }
+                                }
+
+                                Divider {
+                                    Layout.fillWidth: true
+                                    visible: accentColorRow.visible || hiveMotionRow.visible || graphiteOledRow.visible
+                                }
+
+                                // Accent Color / Seed Selector (Bloom & Glass only)
+                                ListRow {
+                                    id: accentColorRow
+                                    Layout.fillWidth: true
+                                    visible: Preferences.theme !== "hive" && Preferences.theme !== "graphite"
+                                    iconPath: Icons.sparkle
+                                    title: qsTr("Accent Color")
+                                    description: qsTr("Dynamic desktop wallpaper palette or preset accent color.")
+                                    Row {
+                                        spacing: 8
+
+                                        // Wallpaper swatch
+                                        Rectangle {
+                                            id: wallpaperSwatch
+                                            readonly property bool selected: Preferences.seed === "wallpaper"
+                                            readonly property var wallpaperPalette: Theme.wallpaperSeed
+                                                ? Theme.wallpaperSeed[Theme.dark ? "dark" : "light"]
+                                                : null
+                                            width: 28; height: 28; radius: 14
+                                            color: wallpaperPalette ? wallpaperPalette.primary : (Tokens.data.themes.bloom.seeds["honey"] ? Tokens.data.themes.bloom.seeds["honey"][Theme.dark ? "dark" : "light"].primary : Theme.surfaceContainerHighest)
+                                            border.width: selected ? 2 : 0
+                                            border.color: Theme.primary
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                width: 14; height: 14
+                                                path: Icons.sparkle
+                                                color: wallpaperSwatch.wallpaperPalette ? wallpaperSwatch.wallpaperPalette.onPrimary : Theme.surfaceContent
+                                            }
+                                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                            TapHandler {
+                                                onTapped: {
+                                                    Preferences.seed = "wallpaper"
+                                                    if (typeof AppController !== "undefined" && AppController.refreshWallpaperColors)
+                                                        AppController.refreshWallpaperColors()
+                                                }
+                                            }
+                                        }
+
+                                        // Preset seeds
+                                        Repeater {
+                                            model: Object.keys(Tokens.data.themes.bloom.seeds)
+                                            delegate: Rectangle {
+                                                id: swatch
+                                                required property string modelData
+                                                readonly property bool selected: Preferences.seed === modelData
+                                                width: 28; height: 28; radius: 14
+                                                color: Tokens.data.themes.bloom.seeds[modelData].seed
+                                                border.width: selected ? 2 : 0
+                                                border.color: Theme.primary
 
                                                 Icon {
                                                     anchors.centerIn: parent
-                                                    path: modelData.icon
-                                                    width: 18
-                                                    height: 18
+                                                    width: 14; height: 14
+                                                    path: Icons.check
+                                                    color: "white"
+                                                    visible: swatch.selected
+                                                }
+                                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                TapHandler { onTapped: Preferences.seed = swatch.modelData }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Hive Honeycomb Motion Row (Hive only)
+                                ListRow {
+                                    id: hiveMotionRow
+                                    Layout.fillWidth: true
+                                    visible: Preferences.theme === "hive"
+                                    iconPath: Icons.bolt
+                                    title: qsTr("Honeycomb Motion")
+                                    description: qsTr("Gently animates and breathes the honeycomb cells in the background.")
+                                    Toggle {
+                                        checked: Preferences.combMotion
+                                        onToggled: (on) => Preferences.combMotion = on
+                                    }
+                                }
+
+                                // Graphite OLED Row (Monochrome high contrast)
+                                ListRow {
+                                    id: graphiteOledRow
+                                    Layout.fillWidth: true
+                                    visible: Preferences.theme === "graphite"
+                                    iconPath: Icons.moon
+                                    title: qsTr("Pure Black (OLED)")
+                                    description: qsTr("Pitch-black #000000 surfaces for OLED and AMOLED screens.")
+                                    Segmented {
+                                        options: [
+                                            { value: "standard", label: qsTr("Standard") },
+                                            { value: "oled", label: qsTr("OLED") }
+                                        ]
+                                        value: Preferences.amoled ? "oled" : "standard"
+                                        onPicked: (val) => Preferences.amoled = (val === "oled")
+                                    }
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Window Controls Style
+                                ListRow {
+                                    Layout.fillWidth: true
+                                    iconPath: Icons.desktop
+                                    title: qsTr("Window Controls")
+                                    description: qsTr("Modrinth-style circular buttons or classic titlebar.")
+                                    Segmented {
+                                        options: [
+                                            { value: "modern", label: qsTr("Modern") },
+                                            { value: "classic", label: qsTr("Classic") }
+                                        ]
+                                        value: Preferences.windowControlsStyle
+                                        onPicked: (val) => Preferences.windowControlsStyle = val
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ============================================================
+                // STEP 2: CHOOSE ACCOUNT
+                // ============================================================
+                Item {
+                    id: step2Wrapper
+                    x: 2 * bodyFlick.width
+                    width: bodyFlick.width
+                    height: step2Layout.implicitHeight
+                    opacity: wizard.step === 2 ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
+
+                    ColumnLayout {
+                        id: step2Layout
+                        width: parent.width
+                        spacing: 16
+
+                        property string accountMode: "offline" // "offline" or "online"
+
+                        Card {
+                            Layout.fillWidth: true
+                            padding: 20
+
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 16
+
+                                // Account Mode Picker - compact width matching its content
+                                Segmented {
+                                    Layout.alignment: Qt.AlignLeft
+                                    options: [
+                                        { value: "offline", label: qsTr("Offline Profile") },
+                                        { value: "online", label: qsTr("Microsoft (Online)") }
+                                    ]
+                                    value: step2Layout.accountMode
+                                    onPicked: (val) => step2Layout.accountMode = val
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Offline Account Form
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 14
+                                    visible: step2Layout.accountMode === "offline"
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 16
+
+                                        Avatar {
+                                            id: offlineAvatar
+                                            width: 56; height: 56
+                                            name: offlineUsernameInput.text.trim().length > 0 ? offlineUsernameInput.text.trim() : "Player"
+                                            imageSource: offlineUsernameInput.text.trim().length > 0
+                                                ? "https://minotar.net/avatar/" + offlineUsernameInput.text.trim() + "/64.png"
+                                                : ""
+                                        }
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+
+                                            Txt {
+                                                text: qsTr("Player Username")
+                                                role: "label"
+                                                weight: 600
+                                            }
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                height: 42
+                                                radius: Theme.radiusSm
+                                                color: Theme.surfaceContainerHighest
+                                                border.width: offlineUsernameInput.activeFocus ? 2 : 1
+                                                border.color: offlineUsernameInput.activeFocus ? Theme.primary : Theme.outlineVariant
+
+                                                TextInput {
+                                                    id: offlineUsernameInput
+                                                    anchors.fill: parent
+                                                    anchors.margins: 10
+                                                    font.pixelSize: 14
+                                                    color: Theme.surfaceContent
+                                                    text: AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve"
+                                                    selectByMouse: true
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Txt {
+                                        text: qsTr("Offline accounts let you play local worlds and offline servers without signing into Microsoft.")
+                                        role: "caption"
+                                        color: Theme.surfaceContentVariant
+                                    }
+
+                                    Button {
+                                        variant: "tonal"
+                                        text: qsTr("Save Profile")
+                                        iconPath: Icons.check
+                                        onClicked: {
+                                            if (offlineUsernameInput.text.trim().length > 0) {
+                                                AppController.addOfflineAccount(offlineUsernameInput.text.trim())
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Microsoft Account Form
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 14
+                                    visible: step2Layout.accountMode === "online"
+
+                                    RowLayout {
+                                        spacing: 16
+                                        Rectangle {
+                                            width: 48; height: 48
+                                            radius: 12
+                                            color: Theme.primaryContainer
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                width: 24; height: 24
+                                                path: Icons.lock
+                                                color: Theme.primaryContainerContent
+                                            }
+                                        }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+                                            Txt { text: qsTr("Official Microsoft Account"); role: "title" }
+                                            Txt {
+                                                text: qsTr("Sign in with Microsoft OAuth to access official multiplayer servers and your skins.")
+                                                role: "caption"
+                                                color: Theme.surfaceContentVariant
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+                                    }
+
+                                    Button {
+                                        variant: "fill"
+                                        text: qsTr("Sign In with Microsoft")
+                                        iconPath: Icons.openExternal
+                                        onClicked: {
+                                            var url = AppController.loginMicrosoft()
+                                            if (url && url.length > 0) {
+                                                Qt.openUrlExternally(url)
+                                            }
+                                        }
+                                    }
+
+                                    // Live auth status indicator
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 44
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        visible: AppController.authStatus.length > 0 && AppController.authStatus !== "idle"
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            spacing: 10
+
+                                            Icon {
+                                                path: Icons.sparkle
+                                                width: 16; height: 16
+                                                color: Theme.primary
+                                            }
+
+                                            Txt {
+                                                Layout.fillWidth: true
+                                                text: AppController.authStatus
+                                                role: "label"
+                                                size: 13
+                                                color: Theme.surfaceContent
+                                            }
+                                        }
+                                    }
+
+                                    // Connected account badge if logged in
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 52
+                                        radius: Theme.radiusSm
+                                        color: Theme.primaryContainer
+                                        visible: AppController.activeAccountKind === "microsoft" && AppController.activeAccountName.length > 0
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            spacing: 12
+
+                                            Avatar {
+                                                width: 32; height: 32
+                                                name: AppController.activeAccountName
+                                                imageSource: AppController.activeAccountAvatar
+                                            }
+
+                                            ColumnLayout {
+                                                spacing: 2
+                                                Txt {
+                                                    text: AppController.activeAccountName
+                                                    role: "label"
+                                                    weight: 700
+                                                    color: Theme.primaryContainerContent
+                                                }
+                                                Txt {
+                                                    text: qsTr("Connected via Microsoft OAuth")
+                                                    role: "caption"
                                                     color: Theme.primaryContainerContent
                                                 }
                                             }
 
-                                            ColumnLayout {
-                                                id: tileCol
-                                                Layout.fillWidth: true
-                                                spacing: 3
+                                            Item { Layout.fillWidth: true }
 
-                                                Txt {
-                                                    Layout.fillWidth: true
-                                                    text: modelData.title
-                                                    role: "title"
-                                                    wrapMode: Text.WordWrap
+                                            Icon {
+                                                path: Icons.check
+                                                width: 20; height: 20
+                                                color: Theme.primaryContainerContent
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ============================================================
+                // STEP 3: GAME SETTINGS & RAM
+                // ============================================================
+                Item {
+                    id: step3Wrapper
+                    x: 3 * bodyFlick.width
+                    width: bodyFlick.width
+                    height: step3Layout.implicitHeight
+                    opacity: wizard.step === 3 ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
+
+                    ColumnLayout {
+                        id: step3Layout
+                        width: parent.width
+                        spacing: 16
+
+                        Card {
+                            Layout.fillWidth: true
+                            padding: 20
+
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 14
+
+                                // RAM Allocation Row
+                                ListRow {
+                                    Layout.fillWidth: true
+                                    iconPath: Icons.bolt
+                                    title: qsTr("Maximum Memory (RAM)")
+                                    description: qsTr("Memory allocated for Minecraft launch and modpack performance.")
+
+                                    RowLayout {
+                                        spacing: 12
+
+                                        ValueSlider {
+                                            id: wizardRamSlider
+                                            width: 175
+                                            from: 2048
+                                            to: {
+                                                var totalGb = AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 16.0
+                                                return Math.max(4096, Math.floor(totalGb * 2) * 512)
+                                            }
+                                            step: 512 // 0.5 GB step
+                                            value: Math.max(from, Math.min(to, Preferences.allocatedRamMb))
+                                            onMoved: (val) => {
+                                                Preferences.allocatedRamMb = val
+                                                if (!ramNumInput.activeFocus) {
+                                                    ramNumInput.text = (val / 1024).toFixed(1)
+                                                }
+                                            }
+                                        }
+
+                                        // Unified RAM badge & direct input: displays "6.0 / 11.3 GB"
+                                        Rectangle {
+                                            id: ramPill
+                                            height: 32
+                                            width: ramPillRow.implicitWidth + 20
+                                            radius: Theme.radiusSm
+                                            color: ramNumInput.activeFocus ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                                            border.width: ramNumInput.activeFocus ? 2 : 1
+                                            border.color: ramNumInput.activeFocus ? Theme.primary : Theme.cardBorder
+
+                                            RowLayout {
+                                                id: ramPillRow
+                                                anchors.centerIn: parent
+                                                spacing: 2
+
+                                                TextInput {
+                                                    id: ramNumInput
+                                                    text: (Preferences.allocatedRamMb / 1024).toFixed(1)
+                                                    font.pixelSize: 13
+                                                    font.bold: true
+                                                    color: Theme.primary
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                    horizontalAlignment: TextInput.AlignRight
+                                                    selectByMouse: true
+                                                    Layout.preferredWidth: Math.max(26, contentWidth + 2)
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    validator: DoubleValidator {
+                                                        bottom: 1.0
+                                                        top: AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                        decimals: 2
+                                                        notation: DoubleValidator.StandardNotation
+                                                    }
+                                                    onTextEdited: {
+                                                        var clean = text.replace(/[^0-9.]/g, "")
+                                                        if (clean !== text) text = clean
+                                                        var val = parseFloat(text)
+                                                        if (!isNaN(val) && val >= 1.0) {
+                                                            var maxAllowed = AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                            var clamped = Math.min(val, maxAllowed)
+                                                            Preferences.allocatedRamMb = Math.round(clamped * 1024)
+                                                        }
+                                                    }
+                                                    onEditingFinished: {
+                                                        var val = parseFloat(text)
+                                                        if (!isNaN(val) && val >= 1.0) {
+                                                            var maxAllowed = AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                            var clamped = Math.min(val, maxAllowed)
+                                                            Preferences.allocatedRamMb = Math.round(clamped * 1024)
+                                                        }
+                                                        text = (Preferences.allocatedRamMb / 1024).toFixed(1)
+                                                    }
+                                                    Keys.onReturnPressed: {
+                                                        ramNumInput.focus = false
+                                                    }
                                                 }
 
                                                 Txt {
-                                                    Layout.fillWidth: true
-                                                    text: modelData.body
+                                                    text: " / " + (AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb.toFixed(1) + " GB" : "16.0 GB")
+                                                    role: "caption"
+                                                    weight: 600
+                                                    color: Theme.surfaceContentVariant
+                                                }
+                                            }
+
+                                            HoverHandler { cursorShape: Qt.IBeamCursor }
+                                            TapHandler {
+                                                onTapped: {
+                                                    ramNumInput.forceActiveFocus()
+                                                    ramNumInput.selectAll()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Discord RPC Toggle
+                                ListRow {
+                                    Layout.fillWidth: true
+                                    iconPath: Icons.sparkle
+                                    title: qsTr("Discord Rich Presence")
+                                    description: qsTr("Show your current Minecraft status and instance details on Discord.")
+                                    Toggle {
+                                        checked: Preferences.discordRpc
+                                        onToggled: (on) => Preferences.discordRpc = on
+                                    }
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Hide on Launch Toggle
+                                ListRow {
+                                    Layout.fillWidth: true
+                                    iconPath: Icons.mirror
+                                    title: qsTr("Hide Launcher on Game Start")
+                                    description: qsTr("Minimizes or hides Nectar when Minecraft is running to save background memory.")
+                                    Toggle {
+                                        checked: Preferences.hideOnLaunch
+                                        onToggled: (on) => Preferences.hideOnLaunch = on
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ============================================================
+                // STEP 4: YOU ARE SET
+                // ============================================================
+                Item {
+                    id: step4Wrapper
+                    x: 4 * bodyFlick.width
+                    width: bodyFlick.width
+                    height: step4Layout.implicitHeight
+                    opacity: wizard.step === 4 ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
+
+                    ColumnLayout {
+                        id: step4Layout
+                        width: parent.width
+                        spacing: 16
+
+                        Card {
+                            Layout.fillWidth: true
+                            padding: 24
+
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: 16
+
+                                RowLayout {
+                                    spacing: 16
+                                    Rectangle {
+                                        width: 56; height: 56
+                                        radius: 28
+                                        color: Theme.primary
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            width: 28; height: 28
+                                            path: Icons.check
+                                            color: "white"
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        spacing: 4
+                                        Txt {
+                                            text: qsTr("Setup Complete!")
+                                            role: "title"
+                                            size: 20
+                                            weight: 700
+                                        }
+                                        Txt {
+                                            text: qsTr("Nectar is configured and ready for your Minecraft adventures.")
+                                            role: "caption"
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
+                                }
+
+                                Divider { Layout.fillWidth: true }
+
+                                // Summary cards (Account & RAM)
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 12
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 64
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.margins: 12
+                                            spacing: 12
+                                            Avatar {
+                                                width: 40; height: 40
+                                                name: AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve"
+                                                imageSource: AppController.activeAccountAvatar.length > 0
+                                                    ? AppController.activeAccountAvatar
+                                                    : "https://minotar.net/avatar/" + (AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve") + "/64.png"
+                                            }
+                                            ColumnLayout {
+                                                spacing: 2
+                                                Txt {
+                                                    text: AppController.activeAccountName.length > 0 ? AppController.activeAccountName : "Steve"
+                                                    role: "label"
+                                                    weight: 600
+                                                }
+                                                Txt {
+                                                    text: AppController.activeAccountKind === "microsoft" ? qsTr("Microsoft Account") : qsTr("Offline Profile")
                                                     role: "caption"
                                                     color: Theme.surfaceContentVariant
-                                                    wrapMode: Text.WordWrap
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            }
 
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: 40
-                                radius: Theme.radiusSm
-                                color: walkthrough.hasPairedDevice
-                                    ? Qt.rgba(0.18, 0.72, 0.42, 0.12)
-                                    : Theme.surfaceContainerLow
-                                border.width: 1
-                                border.color: walkthrough.hasPairedDevice
-                                    ? Qt.rgba(0.18, 0.72, 0.42, 0.35)
-                                    : Theme.outlineVariant
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    spacing: 10
-
-                                    Icon {
-                                        path: walkthrough.hasPairedDevice ? Icons.check : Icons.phone
-                                        width: 16
-                                        height: 16
-                                        color: walkthrough.hasPairedDevice ? Qt.rgba(0.22, 0.80, 0.48, 1.0) : Theme.primary
-                                    }
-
-                                    Txt {
-                                        Layout.fillWidth: true
-                                        text: walkthrough.hasPairedDevice
-                                            ? ("Paired with " + (walkthrough.activeDeviceName || "your phone") + ".")
-                                            : qsTr("No phone paired yet. You can pair in Step 4 or skip setup anytime.")
-                                        role: "caption"
-                                        color: Theme.surfaceContent
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-                        }
-
-                        // STEP 1: Privacy promise
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            visible: walkthrough.step === 1
-
-                            Repeater {
-                                model: [
-                                    {
-                                        icon: Icons.lock,
-                                        title: qsTr("End-to-end encrypted over QUIC"),
-                                        body: qsTr("All traffic between your phone and PC uses TLS 1.3 with device certificates pinned during pairing.")
-                                    },
-                                    {
-                                        icon: Icons.shield,
-                                        title: qsTr("Hardware-backed device keys"),
-                                        body: qsTr("Device keys are protected by Windows DPAPI and the Android Keystore.")
-                                    },
-                                    {
-                                        icon: Icons.wifi,
-                                        title: qsTr("Local network by default"),
-                                        body: qsTr("Pairing and transfers stay on your local network unless you turn on \"Connect over mobile data\", and automatic update checks can be turned off in Settings.")
-                                    }
-                                ]
-
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    implicitWidth: 520
-                                    implicitHeight: privacyRow.implicitHeight + 24
-                                    radius: Theme.radiusMd
-                                    color: Theme.surfaceContainerLow
-                                    border.width: 1
-                                    border.color: Theme.outlineVariant
-
-                                    RowLayout {
-                                        id: privacyRow
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 12
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 34
-                                            Layout.preferredHeight: 34
-                                            implicitWidth: 34
-                                            implicitHeight: 34
-                                            Layout.alignment: Qt.AlignTop
-                                            radius: 10
-                                            color: Theme.primaryContainer
-
-                                            Icon {
-                                                anchors.centerIn: parent
-                                                path: modelData.icon
-                                                width: 18
-                                                height: 18
-                                                color: Theme.primaryContainerContent
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 3
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: modelData.title
-                                                role: "title"
-                                                wrapMode: Text.WordWrap
-                                            }
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: modelData.body
-                                                role: "caption"
-                                                color: Theme.surfaceContentVariant
-                                                wrapMode: Text.WordWrap
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // STEP 2: Install NectarLink on your phone
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            visible: walkthrough.step === 2
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: releaseCol.implicitHeight + 28
-                                radius: Theme.radiusMd
-                                color: Theme.surfaceContainerLow
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                ColumnLayout {
-                                    id: releaseCol
-                                    anchors.fill: parent
-                                    anchors.margins: 14
-                                    spacing: 10
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 10
-
-                                        Icon {
-                                            path: Icons.download
-                                            width: 18
-                                            height: 18
-                                            color: Theme.primary
-                                        }
-
-                                        Txt {
-                                            Layout.fillWidth: true
-                                            text: qsTr("Option 1: Download the Android APK (Android 8.0+)")
-                                            role: "title"
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-
-                                    Txt {
-                                        Layout.fillWidth: true
-                                        text: qsTr("Open the latest GitHub Release on your phone or copy the release link.")
-                                        role: "caption"
-                                        color: Theme.surfaceContentVariant
-                                        wrapMode: Text.WordWrap
-                                    }
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
-
-                                        Button {
-                                            text: qsTr("Open release page")
-                                            iconPath: Icons.openExternal
-                                            variant: "tonal"
-                                            size: "sm"
-                                            Accessible.name: qsTr("Open Android release page in browser")
-                                            onClicked: Qt.openUrlExternally("https://github.com/ItsARCn/Nectar/releases/latest")
-                                        }
-
-                                        Button {
-                                            id: copyUrlBtn
-                                            property bool copied: false
-                                            text: copied ? qsTr("Copied link") : qsTr("Copy link")
-                                            iconPath: copied ? Icons.check : Icons.copy
-                                            variant: "outline"
-                                            size: "sm"
-                                            Accessible.name: qsTr("Copy Android release URL")
-                                            onClicked: {
-                                                AppController.copyText("https://github.com/ItsARCn/Nectar/releases/latest")
-                                                copied = true
-                                                resetCopyUrlTimer.restart()
-                                            }
-                                            Timer {
-                                                id: resetCopyUrlTimer
-                                                interval: 2000
-                                                onTriggered: copyUrlBtn.copied = false
-                                            }
-                                        }
-
-                                        Item { Layout.fillWidth: true }
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: adbCol.implicitHeight + 28
-                                radius: Theme.radiusMd
-                                color: Theme.surfaceContainerLow
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                ColumnLayout {
-                                    id: adbCol
-                                    anchors.fill: parent
-                                    anchors.margins: 14
-                                    spacing: 10
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 10
-
-                                        Icon {
-                                            path: Icons.terminal
-                                            width: 18
-                                            height: 18
-                                            color: Theme.primary
-                                        }
-
-                                        Txt {
-                                            Layout.fillWidth: true
-                                            text: qsTr("Option 2: Install over USB with ADB")
-                                            role: "title"
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 8
-
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            implicitWidth: 320
-                                            implicitHeight: 34
-                                            radius: Theme.radiusSm
-                                            color: Theme.surfaceContainer
-                                            border.width: 1
-                                            border.color: Theme.outlineVariant
-
-                                            Txt {
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.leftMargin: 10
-                                                anchors.rightMargin: 10
-                                                text: walkthrough.adbCommand
-                                                role: "code"
-                                                size: 12
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-
-                                        Button {
-                                            id: copyAdbBtn
-                                            property bool copied: false
-                                            text: copied ? qsTr("Copied") : qsTr("Copy command")
-                                            iconPath: copied ? Icons.check : Icons.copy
-                                            variant: "tonal"
-                                            size: "sm"
-                                            Accessible.name: qsTr("Copy ADB install command")
-                                            onClicked: {
-                                                AppController.copyText(walkthrough.adbCommand)
-                                                copied = true
-                                                resetCopyAdbTimer.restart()
-                                            }
-                                            Timer {
-                                                id: resetCopyAdbTimer
-                                                interval: 2000
-                                                onTriggered: copyAdbBtn.copied = false
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // STEP 3: Pair your phone and PC
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 14
-                            visible: walkthrough.step === 3
-
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: 42
-                                radius: Theme.radiusSm
-                                visible: walkthrough.hasPairedDevice
-                                color: Qt.rgba(0.18, 0.72, 0.42, 0.14)
-                                border.width: 1
-                                border.color: Qt.rgba(0.18, 0.72, 0.42, 0.40)
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    spacing: 10
-
-                                    Icon {
-                                        path: Icons.check
-                                        width: 16
-                                        height: 16
-                                        color: Qt.rgba(0.22, 0.80, 0.48, 1.0)
-                                    }
-
-                                    Txt {
-                                        Layout.fillWidth: true
-                                        text: qsTr("Paired with %1. You can continue to the next step.")
-                                            .arg(walkthrough.activeDeviceName || qsTr("your phone"))
-                                        role: "caption"
-                                        color: Theme.surfaceContent
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-
-                            PairingPanel {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                cancellable: false
-                                compact: true
-                                running: walkthrough.visible && walkthrough.step === 3
-                            }
-                        }
-
-                        // STEP 4: Choose what to share
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 14
-                            visible: walkthrough.step === 4
-
-                            // B.4: Read-only two-column summary when no phone is paired yet
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 14
-                                visible: !walkthrough.hasPairedDevice
-
-                                GridLayout {
-                                    Layout.fillWidth: true
-                                    columns: width >= 480 ? 2 : 1
-                                    columnSpacing: 16
-                                    rowSpacing: 16
-
-                                    // Left column: On by default
                                     Rectangle {
                                         Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignTop
-                                        implicitWidth: 260
-                                        implicitHeight: onDefaultCol.implicitHeight + 28
-                                        radius: Theme.radiusMd
-                                        color: Theme.surfaceContainerLow
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
-
-                                        ColumnLayout {
-                                            id: onDefaultCol
+                                        height: 64
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        RowLayout {
                                             anchors.fill: parent
-                                            anchors.margins: 14
-                                            spacing: 10
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 8
-
-                                                Rectangle {
-                                                    Layout.preferredWidth: 8
-                                                    Layout.preferredHeight: 8
-                                                    implicitWidth: 8
-                                                    implicitHeight: 8
-                                                    radius: 4
-                                                    color: Theme.primary
-                                                }
-
+                                            anchors.margins: 12
+                                            spacing: 12
+                                            Icon { path: Icons.bolt; width: 24; height: 24; color: Theme.primary }
+                                            ColumnLayout {
+                                                spacing: 2
                                                 Txt {
-                                                    Layout.fillWidth: true
-                                                    text: qsTr("On by default")
-                                                    role: "title"
+                                                    text: qsTr("%1 GB RAM").arg((Preferences.allocatedRamMb / 1024).toFixed(Preferences.allocatedRamMb % 1024 === 0 ? 0 : 1))
+                                                    role: "label"
+                                                    weight: 600
                                                 }
-                                            }
-
-                                            Repeater {
-                                                model: walkthrough.defaultOnLabels
-                                                delegate: RowLayout {
-                                                    required property string modelData
-                                                    Layout.fillWidth: true
-                                                    spacing: 10
-
-                                                    Icon {
-                                                        path: Icons.check
-                                                        width: 14
-                                                        height: 14
-                                                        color: Theme.primary
-                                                    }
-
-                                                    Txt {
-                                                        Layout.fillWidth: true
-                                                        text: modelData
-                                                        role: "body"
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Right column: Off until you turn them on
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignTop
-                                        implicitWidth: 260
-                                        implicitHeight: optInCol.implicitHeight + 28
-                                        radius: Theme.radiusMd
-                                        color: Theme.surfaceContainerLow
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
-
-                                        ColumnLayout {
-                                            id: optInCol
-                                            anchors.fill: parent
-                                            anchors.margins: 14
-                                            spacing: 10
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 8
-
-                                                Rectangle {
-                                                    Layout.preferredWidth: 8
-                                                    Layout.preferredHeight: 8
-                                                    implicitWidth: 8
-                                                    implicitHeight: 8
-                                                    radius: 4
-                                                    color: "transparent"
-                                                    border.width: 1.5
-                                                    border.color: Theme.surfaceContentVariant
-                                                }
-
                                                 Txt {
-                                                    Layout.fillWidth: true
-                                                    text: qsTr("Off until you turn them on")
-                                                    role: "title"
+                                                    text: qsTr("Allocated of %1").arg(AppController.deviceTotalRamDisplay)
+                                                    role: "caption"
+                                                    color: Theme.surfaceContentVariant
                                                 }
-                                            }
-
-                                            Repeater {
-                                                model: walkthrough.optInLabels
-                                                delegate: RowLayout {
-                                                    required property string modelData
-                                                    Layout.fillWidth: true
-                                                    spacing: 10
-
-                                                    Icon {
-                                                        path: Icons.lock
-                                                        width: 14
-                                                        height: 14
-                                                        color: Theme.surfaceContentVariant
-                                                    }
-
-                                                    Txt {
-                                                        Layout.fillWidth: true
-                                                        text: modelData
-                                                        role: "body"
-                                                        color: Theme.surfaceContentVariant
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Txt {
-                                    Layout.fillWidth: true
-                                    text: qsTr("Change these per phone on Home after pairing.")
-                                    role: "caption"
-                                    color: Theme.surfaceContentVariant
-                                }
-                            }
-
-                            // Interactive toggles when a phone IS paired
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 14
-                                visible: walkthrough.hasPairedDevice
-
-                                Txt {
-                                    Layout.fillWidth: true
-                                    text: qsTr("Sharing settings for %1").arg(walkthrough.activeDeviceName || qsTr("your phone"))
-                                    role: "label"
-                                    color: Theme.primary
-                                }
-
-                                GridLayout {
-                                    Layout.fillWidth: true
-                                    columns: width >= 500 ? 2 : 1
-                                    columnSpacing: 16
-                                    rowSpacing: 16
-
-                                    // Left column: On by default switches
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignTop
-                                        implicitWidth: 260
-                                        implicitHeight: pairedDefaultCol.implicitHeight + 28
-                                        radius: Theme.radiusMd
-                                        color: Theme.surfaceContainerLow
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
-
-                                        ColumnLayout {
-                                            id: pairedDefaultCol
-                                            anchors.fill: parent
-                                            anchors.margins: 14
-                                            spacing: 10
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: qsTr("On by default")
-                                                role: "title"
-                                            }
-
-                                            Repeater {
-                                                model: [
-                                                    { key: "notifications", label: qsTr("Notifications") },
-                                                    { key: "clipboard", label: qsTr("Clipboard") },
-                                                    { key: "files", label: qsTr("Send files") },
-                                                    { key: "media", label: qsTr("Now playing") },
-                                                    { key: "messages", label: qsTr("Messages") },
-                                                    { key: "calls", label: qsTr("Calls") }
-                                                ]
-
-                                                delegate: RowLayout {
-                                                    required property var modelData
-                                                    Layout.fillWidth: true
-                                                    spacing: 10
-
-                                                    Txt {
-                                                        Layout.fillWidth: true
-                                                        text: modelData.label
-                                                        role: "body"
-                                                    }
-
-                                                    Toggle {
-                                                        label: modelData.label
-                                                        checked: walkthrough.isDeviceToggleOn(modelData.key)
-                                                        onToggled: next => walkthrough.setDeviceToggleValue(modelData.key, next)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Right column: Opt-in switches
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.alignment: Qt.AlignTop
-                                        implicitWidth: 260
-                                        implicitHeight: pairedOptInCol.implicitHeight + 28
-                                        radius: Theme.radiusMd
-                                        color: Theme.surfaceContainerLow
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
-
-                                        ColumnLayout {
-                                            id: pairedOptInCol
-                                            anchors.fill: parent
-                                            anchors.margins: 14
-                                            spacing: 10
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: qsTr("Off until you turn them on")
-                                                role: "title"
-                                            }
-
-                                            Repeater {
-                                                model: [
-                                                    { key: "pc_mirror", label: qsTr("Screen mirroring") },
-                                                    { key: "remote_input", label: qsTr("Remote input") },
-                                                    { key: "storage", label: qsTr("Share PC folders") }
-                                                ]
-
-                                                delegate: RowLayout {
-                                                    required property var modelData
-                                                    Layout.fillWidth: true
-                                                    spacing: 10
-
-                                                    Txt {
-                                                        Layout.fillWidth: true
-                                                        text: modelData.label
-                                                        role: "body"
-                                                    }
-
-                                                    Toggle {
-                                                        label: modelData.label
-                                                        checked: walkthrough.isDeviceToggleOn(modelData.key)
-                                                        onToggled: next => walkthrough.setDeviceToggleValue(modelData.key, next)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // STEP 5: Optional setup
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            visible: walkthrough.step === 5
-
-                            // 1. Windows notifications
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: toastRow.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.surfaceContainerLow
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                RowLayout {
-                                    id: toastRow
-                                    anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: 12
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 34
-                                        Layout.preferredHeight: 34
-                                        implicitWidth: 34
-                                        implicitHeight: 34
-                                        radius: 10
-                                        color: Theme.primaryContainer
-
-                                        Icon {
-                                            anchors.centerIn: parent
-                                            path: Icons.bell
-                                            width: 18
-                                            height: 18
-                                            color: Theme.primaryContainerContent
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-
-                                        Txt {
-                                            Layout.fillWidth: true
-                                            text: Qt.platform.os === "linux" ? qsTr("Desktop notifications") : qsTr("Windows notifications")
-                                            role: "title"
-                                        }
-
-                                        Txt {
-                                            Layout.fillWidth: true
-                                            text: AppController.toastsEnabled
-                                                ? (Qt.platform.os === "linux"
-                                                    ? qsTr("Enabled in desktop notification settings.")
-                                                    : qsTr("Enabled in Windows Settings."))
-                                                : (Qt.platform.os === "linux"
-                                                    ? qsTr("Notifications are muted or Do Not Disturb is active.")
-                                                    : qsTr("Notifications are off for NectarLink in Windows Settings."))
-                                            role: "caption"
-                                            color: Theme.surfaceContentVariant
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-
-                                    RowLayout {
-                                        spacing: 8
-
-                                        Button {
-                                            text: qsTr("Windows Settings")
-                                            variant: "tonal"
-                                            size: "sm"
-                                            visible: !AppController.toastsEnabled && Qt.platform.os === "windows"
-                                            Accessible.name: qsTr("Open Windows notification settings")
-                                            onClicked: Qt.openUrlExternally("ms-settings:notifications")
-                                        }
-
-                                        Button {
-                                            text: qsTr("Recheck")
-                                            iconPath: Icons.refresh
-                                            variant: "text"
-                                            size: "sm"
-                                            Accessible.name: qsTr("Recheck notification status")
-                                            onClicked: AppController.refreshToastsEnabled()
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 2. Start with Windows
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: startupRow.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.surfaceContainerLow
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                RowLayout {
-                                    id: startupRow
-                                    anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: 12
-
-                                    Rectangle {
-                                        Layout.preferredWidth: 34
-                                        Layout.preferredHeight: 34
-                                        implicitWidth: 34
-                                        implicitHeight: 34
-                                        radius: 10
-                                        color: Theme.primaryContainer
-
-                                        Icon {
-                                            anchors.centerIn: parent
-                                            path: Icons.power
-                                            width: 18
-                                            height: 18
-                                            color: Theme.primaryContainerContent
-                                        }
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-
-                                        Txt {
-                                            Layout.fillWidth: true
-                                            text: Qt.platform.os === "linux" ? qsTr("Start at login") : qsTr("Start with Windows")
-                                            role: "title"
-                                        }
-
-                                        Txt {
-                                            Layout.fillWidth: true
-                                            text: qsTr("Keep NectarLink ready in the system tray when you sign in.")
-                                            role: "caption"
-                                            color: Theme.surfaceContentVariant
-                                            wrapMode: Text.WordWrap
-                                        }
-                                    }
-
-                                    Toggle {
-                                        label: Qt.platform.os === "linux" ? qsTr("Start at login") : qsTr("Start with Windows")
-                                        checked: Preferences.startWithWindows
-                                        onToggled: next => Preferences.startWithWindows = next
-                                    }
-                                }
-                            }
-
-                            // 3. Firewall and network check
-                            Rectangle {
-                                Layout.fillWidth: true
-                                implicitWidth: 520
-                                implicitHeight: firewallCol.implicitHeight + 24
-                                radius: Theme.radiusMd
-                                color: Theme.surfaceContainerLow
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                ColumnLayout {
-                                    id: firewallCol
-                                    anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: 10
-
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 12
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 34
-                                            Layout.preferredHeight: 34
-                                            implicitWidth: 34
-                                            implicitHeight: 34
-                                            radius: 10
-                                            color: Theme.primaryContainer
-
-                                            Icon {
-                                                anchors.centerIn: parent
-                                                path: Icons.bolt
-                                                width: 18
-                                                height: 18
-                                                color: Theme.primaryContainerContent
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 2
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: qsTr("Firewall and network check")
-                                                role: "title"
-                                            }
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: walkthrough.doctorSummaryLabel
-                                                role: "caption"
-                                                color: Theme.surfaceContentVariant
-                                                wrapMode: Text.WordWrap
-                                            }
-                                        }
-
-                                        Button {
-                                            text: AppController.doctorBusy ? "Checking..." : qsTr("Connection Doctor")
-                                            iconPath: Icons.bolt
-                                            variant: "tonal"
-                                            size: "sm"
-                                            enabled: !AppController.doctorBusy
-                                            Accessible.name: qsTr("Run firewall and network check")
-                                            onClicked: AppController.runDoctor()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // STEP 6: You are set (no duplicate action buttons inside card)
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 12
-                            visible: walkthrough.step === 6
-
-                            Repeater {
-                                model: [
-                                    {
-                                        icon: Icons.phone,
-                                        title: walkthrough.hasPairedDevice
-                                            ? ("Paired with " + (walkthrough.activeDeviceName || "your phone"))
-                                            : qsTr("Pair a phone anytime from Home"),
-                                        body: walkthrough.hasPairedDevice
-                                            ? qsTr("Your phone is linked and ready on your local network.")
-                                            : qsTr("Open the NectarLink Android app whenever you are ready to scan the QR code.")
-                                    },
-                                    {
-                                        icon: Icons.search,
-                                        title: qsTr("Command Palette (Ctrl+K)"),
-                                        body: qsTr("Press Ctrl+K from anywhere in the app to jump to features, send files, or run actions.")
-                                    },
-                                    {
-                                        icon: Icons.book,
-                                        title: qsTr("Features guide"),
-                                        body: qsTr("Browse every feature in NectarLink, see what permissions it needs, and jump straight to it.")
-                                    }
-                                ]
-
-                                delegate: Rectangle {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    implicitWidth: 520
-                                    implicitHeight: doneRow.implicitHeight + 24
-                                    radius: Theme.radiusMd
-                                    color: Theme.surfaceContainerLow
-                                    border.width: 1
-                                    border.color: Theme.outlineVariant
-
-                                    RowLayout {
-                                        id: doneRow
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 12
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 34
-                                            Layout.preferredHeight: 34
-                                            implicitWidth: 34
-                                            implicitHeight: 34
-                                            Layout.alignment: Qt.AlignTop
-                                            radius: 10
-                                            color: Theme.primaryContainer
-
-                                            Icon {
-                                                anchors.centerIn: parent
-                                                path: modelData.icon
-                                                width: 18
-                                                height: 18
-                                                color: Theme.primaryContainerContent
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 2
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: modelData.title
-                                                role: "title"
-                                                wrapMode: Text.WordWrap
-                                            }
-
-                                            Txt {
-                                                Layout.fillWidth: true
-                                                text: modelData.body
-                                                role: "caption"
-                                                color: Theme.surfaceContentVariant
-                                                wrapMode: Text.WordWrap
                                             }
                                         }
                                     }
@@ -1727,7 +951,7 @@ FocusScope {
             }
         }
 
-        // Bottom navigation footer: Back on left, Next or Open features guide + Done on right
+        // Bottom Navigation Bar
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
@@ -1737,32 +961,20 @@ FocusScope {
                 iconPath: Icons.back
                 variant: "tonal"
                 size: "md"
-                visible: walkthrough.step > 0
-                Accessible.name: qsTr("Back to previous step")
-                onClicked: walkthrough.goBack()
+                visible: wizard.step > 0
+                onClicked: wizard.goBack()
             }
 
             Item { Layout.fillWidth: true }
 
             Button {
-                text: qsTr("Open features guide")
-                iconPath: Icons.book
-                variant: "tonal"
-                size: "md"
-                visible: walkthrough.step === walkthrough.totalSteps - 1
-                Accessible.name: qsTr("Finish setup and open Features guide")
-                onClicked: walkthrough.finishAndOpenGuide()
-            }
-
-            Button {
-                text: walkthrough.step === walkthrough.totalSteps - 1
-                    ? "Done"
-                    : (walkthrough.step === 0 ? qsTr("Get started") : "Next")
-                iconPath: walkthrough.step === walkthrough.totalSteps - 1 ? Icons.check : Icons.chevronRight
+                text: wizard.step === wizard.totalSteps - 1
+                    ? qsTr("Launch Nectar")
+                    : (wizard.step === 0 ? qsTr("Get Started") : qsTr("Next"))
+                iconPath: wizard.step === wizard.totalSteps - 1 ? Icons.play : Icons.chevronRight
                 variant: "fill"
                 size: "md"
-                Accessible.name: walkthrough.step === walkthrough.totalSteps - 1 ? qsTr("Finish walkthrough") : qsTr("Next step")
-                onClicked: walkthrough.goNext()
+                onClicked: wizard.goNext()
             }
         }
     }

@@ -23,6 +23,8 @@ pub mod qobject {
         #[qproperty(bool, backdrop)]
         #[qproperty(bool, comb_motion)]
         #[qproperty(bool, walkthrough_completed)]
+        #[qproperty(i32, walkthrough_step)]
+        #[qproperty(QString, game_directory)]
         #[qproperty(i32, window_width)]
         #[qproperty(i32, window_height)]
         #[qproperty(i32, window_x)]
@@ -67,6 +69,8 @@ pub struct PreferencesRust {
     pub backdrop: bool,
     pub comb_motion: bool,
     pub walkthrough_completed: bool,
+    pub walkthrough_step: i32,
+    pub game_directory: QString,
     pub window_width: i32,
     pub window_height: i32,
     pub window_x: i32,
@@ -89,6 +93,23 @@ impl Default for PreferencesRust {
         let seed = std::env::var("NECTAR_SEED").unwrap_or_else(|_| "wallpaper".to_string());
         let color_mode = std::env::var("NECTAR_COLOR_MODE").unwrap_or_else(|_| "system".to_string());
         let window_controls_style = std::env::var("NECTAR_WINDOW_CONTROLS_STYLE").unwrap_or_else(|_| "modern".to_string());
+        let game_dir = dirs::data_dir()
+            .unwrap_or_else(|| std::path::PathBuf::from("."))
+            .join("nectar")
+            .join("minecraft")
+            .to_string_lossy()
+            .to_string();
+        let walkthrough_completed = std::env::var("NECTAR_WALKTHROUGH_COMPLETED")
+            .map(|v| v == "1" || v == "true")
+            .unwrap_or(false);
+        let walkthrough_step = std::env::var("NECTAR_WALKTHROUGH_STEP")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(0);
+        let allocated_ram_mb = std::env::var("NECTAR_ALLOCATED_RAM_MB")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+            .unwrap_or(6144);
         Self {
             theme: QString::from(theme.as_str()),
             seed: QString::from(seed.as_str()),
@@ -96,7 +117,9 @@ impl Default for PreferencesRust {
             amoled: false,
             backdrop: false,
             comb_motion: true,
-            walkthrough_completed: true,
+            walkthrough_completed,
+            walkthrough_step,
+            game_directory: QString::from(game_dir.as_str()),
             window_width: 1120,
             window_height: 740,
             window_x: 100,
@@ -105,7 +128,7 @@ impl Default for PreferencesRust {
             window_maximized: false,
             window_screen: QString::from(""),
             command_palette_hotkey: QString::from("Ctrl+K"),
-            allocated_ram_mb: 6144,
+            allocated_ram_mb,
             java_path: QString::from(""),
             ui_scale: 100,
             discord_rpc: true,
@@ -143,5 +166,6 @@ impl qobject::Preferences {
 
     pub fn restart_walkthrough(mut self: Pin<&mut Self>) {
         self.as_mut().set_walkthrough_completed(false);
+        self.as_mut().set_walkthrough_step(0);
     }
 }
