@@ -354,11 +354,10 @@ Item {
                                     id: cardIconImg
                                     anchors.fill: parent
                                     radius: 16
-                                    cache: false
+                                    cache: true
                                     source: {
-                                        var rev = (typeof AppController !== "undefined" && AppController.instanceIconRevision) ? AppController.instanceIconRevision : 0
                                         if (modelData.icon_path && modelData.icon_path.length > 0) {
-                                            return "file://" + modelData.icon_path + "?rev=" + rev
+                                            return "file://" + modelData.icon_path + "?rev=" + (modelData.icon_rev || 0)
                                         }
                                         var sym = (modelData.icon_config && modelData.icon_config.symbol) ? modelData.icon_config.symbol : "grass-block"
                                         return "qrc:/instance-icons/" + sym + ".png"

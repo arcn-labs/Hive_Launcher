@@ -18,6 +18,7 @@ pub struct InstanceService {
     cache_dir: PathBuf,
     versions: VersionService,
     live_logs: Arc<RwLock<HashMap<String, Vec<String>>>>,
+    content_meta_cache: Arc<RwLock<HashMap<String, ExtractedContentMeta>>>,
 }
 
 impl InstanceService {
@@ -27,6 +28,7 @@ impl InstanceService {
             cache_dir: cache_dir.clone(),
             versions: VersionService::new(cache_dir),
             live_logs: Arc::new(RwLock::new(HashMap::new())),
+            content_meta_cache: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -142,6 +144,7 @@ impl InstanceService {
             loader_version: params.loader_version,
             icon_config: Some(icon_config),
             icon_path: Some(instance_dir.join("icon.png").to_string_lossy().to_string()),
+            icon_rev: 1,
             java_path: None,
             ram_mb: params.ram_mb,
             jvm_args: None,
@@ -219,6 +222,7 @@ impl InstanceService {
             loader_version: original.loader_version,
             icon_config: original.icon_config,
             icon_path: if new_icon.exists() { Some(new_icon.to_string_lossy().to_string()) } else { None },
+            icon_rev: 1,
             java_path: original.java_path,
             ram_mb: original.ram_mb,
             jvm_args: original.jvm_args,
@@ -283,6 +287,7 @@ impl InstanceService {
             let icon_dest = instance_dir.join("icon.png");
             let _ = tokio::fs::write(&icon_dest, icon_png).await;
             instance.icon_path = Some(icon_dest.to_string_lossy().to_string());
+            instance.icon_rev = instance.icon_rev.saturating_add(1);
         }
 
         instance.icon_config = Some(icon_config);
@@ -838,15 +843,38 @@ impl InstanceService {
                         .unwrap_or(0);
 
                     let path = entry.path();
-                    let extracted = extract_or_load_content_meta(
-                        &path,
+                    let cache_key = content_meta_cache_key(
                         is_dir,
                         content_type,
                         &fallback_name,
                         size_bytes,
                         modified_ts,
-                        &icon_cache_dir,
                     );
+                    let mem_hit = if !is_dir {
+                        self.content_meta_cache.read().await.get(&cache_key).cloned()
+                    } else {
+                        None
+                    };
+                    let extracted = if let Some(hit) = mem_hit {
+                        hit
+                    } else {
+                        let loaded = extract_or_load_content_meta(
+                            &path,
+                            is_dir,
+                            content_type,
+                            &fallback_name,
+                            size_bytes,
+                            modified_ts,
+                            &icon_cache_dir,
+                        );
+                        if !is_dir {
+                            self.content_meta_cache
+                                .write()
+                                .await
+                                .insert(cache_key, loaded.clone());
+                        }
+                        loaded
+                    };
 
                     if !extracted.valid {
                         continue;
@@ -872,13 +900,14 @@ impl InstanceService {
         items
     }
 
-    /// Toggles an installed content item by adding or removing the `.disabled` suffix.
-    pub async fn toggle_content(
+    /// Toggles an installed content item by adding or removing the `.disabled` suffix,
+    /// returning `(now_enabled, new_filename)` for O(1) in-place UI updates.
+    pub async fn toggle_content_detailed(
         &self,
         id: &str,
         subfolder: &str,
         filename: &str,
-    ) -> Result<bool, String> {
+    ) -> Result<(bool, String), String> {
         if !matches!(subfolder, "mods" | "resourcepacks" | "shaderpacks" | "datapacks") {
             return Err("Invalid content category".into());
         }
@@ -898,11 +927,23 @@ impl InstanceService {
         let Some(parent) = src.parent() else {
             return Err("Invalid parent directory".into());
         };
-        let dest = parent.join(new_name);
+        let dest = parent.join(&new_name);
         tokio::fs::rename(&src, &dest)
             .await
             .map_err(|e| format!("Failed to toggle item: {e}"))?;
-        Ok(now_enabled)
+        Ok((now_enabled, new_name))
+    }
+
+    /// Toggles an installed content item by adding or removing the `.disabled` suffix.
+    pub async fn toggle_content(
+        &self,
+        id: &str,
+        subfolder: &str,
+        filename: &str,
+    ) -> Result<bool, String> {
+        self.toggle_content_detailed(id, subfolder, filename)
+            .await
+            .map(|(enabled, _)| enabled)
     }
 
     /// Deletes an installed content item from its category subfolder.
@@ -1058,6 +1099,28 @@ fn is_valid_unpacked_folder(path: &std::path::Path, content_type: &str) -> bool 
     }
 }
 
+fn content_meta_cache_key(
+    is_dir: bool,
+    content_type: &str,
+    fallback_name: &str,
+    size_bytes: u64,
+    modified_ts: i64,
+) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"v2:");
+    hasher.update(if is_dir { b"d:" } else { b"f:" });
+    hasher.update(content_type.as_bytes());
+    hasher.update(b":");
+    hasher.update(fallback_name.as_bytes());
+    hasher.update(b":");
+    hasher.update(size_bytes.to_le_bytes());
+    hasher.update(modified_ts.to_le_bytes());
+    let hash_hex = format!("{:x}", hasher.finalize());
+    hash_hex[..24].to_string()
+}
+
 fn extract_or_load_content_meta(
     path: &std::path::Path,
     is_dir: bool,
@@ -1067,8 +1130,6 @@ fn extract_or_load_content_meta(
     modified_ts: i64,
     cache_dir: &std::path::Path,
 ) -> ExtractedContentMeta {
-    use sha2::{Digest, Sha256};
-
     // Unpacked folder packs: strictly validate Minecraft pack structure so random folders never appear
     if is_dir {
         if !is_valid_unpacked_folder(path, content_type) {
@@ -1097,18 +1158,7 @@ fn extract_or_load_content_meta(
         };
     }
 
-    // Build stable cache key (v2 includes strict Minecraft format validation; ignores .disabled)
-    let mut hasher = Sha256::new();
-    hasher.update(b"v2:");
-    hasher.update(content_type.as_bytes());
-    hasher.update(b":");
-    hasher.update(fallback_name.as_bytes());
-    hasher.update(b":");
-    hasher.update(size_bytes.to_le_bytes());
-    hasher.update(modified_ts.to_le_bytes());
-    let hash_hex = format!("{:x}", hasher.finalize());
-    let short_key = &hash_hex[..24];
-
+    let short_key = content_meta_cache_key(false, content_type, fallback_name, size_bytes, modified_ts);
     let meta_cache_path = cache_dir.join(format!("{short_key}.json"));
     let icon_cache_path = cache_dir.join(format!("{short_key}.png"));
 

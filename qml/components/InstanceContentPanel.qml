@@ -20,8 +20,24 @@ Item {
     property string statusFilter: "all"   // "all", "enabled", "disabled"
     property string sortKey: "name_asc"   // "name_asc", "name_desc", "enabled", "type", "size"
     property var deleteTarget: null
+    property int visibleEnabledCount: 0
+    property var categoryCounts: ({ all: 0, mod: 0, resourcepack: 0, shaderpack: 0, datapack: 0 })
 
-    readonly property var categoryCounts: {
+    // Stable diff-patched model: toggling or deleting updates ONLY the affected row in-place
+    // without destroying/recreating other delegates or interrupting Toggle animations.
+    ListModel {
+        id: visibleModel
+    }
+
+    function computeItemKey(subfolder, filename) {
+        var f = filename || ""
+        if (f.length > 9 && f.slice(-9).toLowerCase() === ".disabled") {
+            f = f.slice(0, -9)
+        }
+        return (subfolder || "") + "/" + f
+    }
+
+    function recomputeCounts() {
         var c = { all: 0, mod: 0, resourcepack: 0, shaderpack: 0, datapack: 0 }
         var list = panel.allItems || []
         c.all = list.length
@@ -32,19 +48,10 @@ Item {
             else if (t === "shaderpack") c.shaderpack++
             else if (t === "datapack") c.datapack++
         }
-        return c
+        panel.categoryCounts = c
     }
 
-    readonly property int enabledCount: {
-        var list = panel.filteredItems
-        var n = 0
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].enabled) n++
-        }
-        return n
-    }
-
-    readonly property var filteredItems: {
+    function computeFilteredSorted() {
         var list = (panel.allItems || []).slice()
         var cat = panel.categoryFilter
         var status = panel.statusFilter
@@ -85,6 +92,141 @@ Item {
         })
         return list
     }
+
+    function toModelRow(item) {
+        return {
+            item_key: computeItemKey(item.subfolder, item.filename),
+            item_name: item.name || "",
+            item_filename: item.filename || "",
+            content_type: item.content_type || "mod",
+            subfolder: item.subfolder || "mods",
+            item_version: item.version || "",
+            author: item.author || "",
+            icon_path: item.icon_path || "",
+            is_enabled: !!item.enabled,
+            size_bytes: item.size_bytes || 0
+        }
+    }
+
+    // Diff-patches visibleModel in-place so existing delegates are never torn down unnecessarily.
+    function syncVisibleModel() {
+        var desired = computeFilteredSorted()
+        var enabledCnt = 0
+        var desiredKeys = {}
+        for (var d = 0; d < desired.length; d++) {
+            if (desired[d].enabled) enabledCnt++
+            desiredKeys[computeItemKey(desired[d].subfolder, desired[d].filename)] = true
+        }
+        panel.visibleEnabledCount = enabledCnt
+
+        // 1. Remove rows no longer present in desired
+        for (var r = visibleModel.count - 1; r >= 0; r--) {
+            if (!desiredKeys[visibleModel.get(r).item_key]) {
+                visibleModel.remove(r, 1)
+            }
+        }
+
+        // 2. Insert, move, or patch rows in-place to match desired order
+        for (var i = 0; i < desired.length; i++) {
+            var row = toModelRow(desired[i])
+            if (i < visibleModel.count && visibleModel.get(i).item_key === row.item_key) {
+                patchModelRow(i, row)
+            } else {
+                var foundIdx = -1
+                for (var j = i + 1; j < visibleModel.count; j++) {
+                    if (visibleModel.get(j).item_key === row.item_key) {
+                        foundIdx = j
+                        break
+                    }
+                }
+                if (foundIdx !== -1) {
+                    visibleModel.move(foundIdx, i, 1)
+                    patchModelRow(i, row)
+                } else {
+                    visibleModel.insert(i, row)
+                }
+            }
+        }
+    }
+
+    function patchModelRow(idx, row) {
+        var cur = visibleModel.get(idx)
+        if (cur.is_enabled !== row.is_enabled) visibleModel.setProperty(idx, "is_enabled", row.is_enabled)
+        if (cur.item_filename !== row.item_filename) visibleModel.setProperty(idx, "item_filename", row.item_filename)
+        if (cur.item_name !== row.item_name) visibleModel.setProperty(idx, "item_name", row.item_name)
+        if (cur.item_version !== row.item_version) visibleModel.setProperty(idx, "item_version", row.item_version)
+        if (cur.author !== row.author) visibleModel.setProperty(idx, "author", row.author)
+        if (cur.icon_path !== row.icon_path) visibleModel.setProperty(idx, "icon_path", row.icon_path)
+        if (cur.size_bytes !== row.size_bytes) visibleModel.setProperty(idx, "size_bytes", row.size_bytes)
+    }
+
+    // O(1) targeted toggle: renames 1 file on disk and updates ONLY that 1 row in-place.
+    function toggleItem(itemKey, subfolder, filename) {
+        if (!panel.instanceId) return
+        var raw = AppController.toggleInstanceContentJson(panel.instanceId, subfolder, filename)
+        var res = null
+        try { res = JSON.parse(raw) } catch(e) {}
+        if (!res || !res.ok) return
+
+        // Sync fingerprint immediately so hot-reload timer does NOT re-scan
+        if (res.fingerprint) {
+            panel.lastFingerprint = res.fingerprint
+        }
+
+        // Update only that 1 entry inside allItems
+        for (var i = 0; i < panel.allItems.length; i++) {
+            if (computeItemKey(panel.allItems[i].subfolder, panel.allItems[i].filename) === itemKey) {
+                panel.allItems[i].enabled = !!res.enabled
+                panel.allItems[i].filename = res.new_filename
+                break
+            }
+        }
+
+        // Fast-path: if status filter is "all" and sort isn't "enabled", patch that 1 row directly
+        if (panel.statusFilter === "all" && panel.sortKey !== "enabled") {
+            for (var m = 0; m < visibleModel.count; m++) {
+                if (visibleModel.get(m).item_key === itemKey) {
+                    var wasEnabled = visibleModel.get(m).is_enabled
+                    visibleModel.setProperty(m, "is_enabled", !!res.enabled)
+                    visibleModel.setProperty(m, "item_filename", res.new_filename)
+                    if (wasEnabled !== !!res.enabled) {
+                        panel.visibleEnabledCount += res.enabled ? 1 : -1
+                    }
+                    return
+                }
+            }
+        }
+        syncVisibleModel()
+    }
+
+    // O(1) targeted delete: removes 1 file on disk and removes ONLY that 1 row.
+    function deleteItem(itemKey, subfolder, filename) {
+        if (!panel.instanceId) return
+        if (!AppController.deleteInstanceContent(panel.instanceId, subfolder, filename)) return
+
+        panel.lastFingerprint = AppController.getInstanceContentFingerprint(panel.instanceId)
+        for (var i = 0; i < panel.allItems.length; i++) {
+            if (computeItemKey(panel.allItems[i].subfolder, panel.allItems[i].filename) === itemKey) {
+                panel.allItems.splice(i, 1)
+                break
+            }
+        }
+        recomputeCounts()
+        for (var m = 0; m < visibleModel.count; m++) {
+            if (visibleModel.get(m).item_key === itemKey) {
+                if (visibleModel.get(m).is_enabled) {
+                    panel.visibleEnabledCount = Math.max(0, panel.visibleEnabledCount - 1)
+                }
+                visibleModel.remove(m, 1)
+                break
+            }
+        }
+    }
+
+    onSearchQueryChanged: syncVisibleModel()
+    onCategoryFilterChanged: syncVisibleModel()
+    onStatusFilterChanged: syncVisibleModel()
+    onSortKeyChanged: syncVisibleModel()
 
     readonly property string activeCategoryLabel: {
         if (categoryFilter === "mod") return qsTr("Mods")
@@ -144,20 +286,19 @@ Item {
         if (!panel.instanceId) {
             allItems = []
             lastFingerprint = ""
+            recomputeCounts()
+            visibleModel.clear()
+            visibleEnabledCount = 0
             return
         }
-        var prevY = contentList.contentY
         try {
             lastFingerprint = AppController.getInstanceContentFingerprint(panel.instanceId)
             allItems = JSON.parse(AppController.getInstanceContent(panel.instanceId))
         } catch(e) {
             allItems = []
         }
-        if (prevY > 0) {
-            Qt.callLater(function() {
-                contentList.contentY = Math.min(prevY, Math.max(0, contentList.contentHeight - contentList.height))
-            })
-        }
+        recomputeCounts()
+        syncVisibleModel()
     }
 
     function checkHotReload() {
@@ -737,7 +878,7 @@ Item {
                         Txt {
                             role: "caption"
                             muted: true
-                            text: qsTr("%1 item(s) • %2 enabled").arg(panel.filteredItems.length).arg(panel.enabledCount)
+                            text: qsTr("%1 item(s) • %2 enabled").arg(visibleModel.count).arg(panel.visibleEnabledCount)
                         }
 
                         Item { Layout.fillWidth: true }
@@ -765,13 +906,13 @@ Item {
                     }
                 }
 
-                // Content List (symmetrical 12px left/right padding, zero phantom right gap)
+                // Content List (diff-patched ListModel for O(1) toggle/delete & zero flicker)
                 ListView {
                     id: contentList
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    model: panel.filteredItems
+                    model: visibleModel
                     boundsBehavior: Flickable.StopAtBounds
                     topMargin: 12
                     bottomMargin: 12
@@ -782,12 +923,34 @@ Item {
                     }
 
                     delegate: Item {
+                        id: delegateRoot
+                        required property string item_key
+                        required property string item_name
+                        required property string item_filename
+                        required property string content_type
+                        required property string subfolder
+                        required property string item_version
+                        required property string author
+                        required property string icon_path
+                        required property bool is_enabled
+                        required property real size_bytes
+
                         width: contentList.width
                         height: 62
 
+                        function menuPayload() {
+                            return {
+                                item_key: delegateRoot.item_key,
+                                name: delegateRoot.item_name,
+                                filename: delegateRoot.item_filename,
+                                subfolder: delegateRoot.subfolder,
+                                enabled: delegateRoot.is_enabled
+                            }
+                        }
+
                         Rectangle {
                             id: contentRow
-                            readonly property bool hasLogo: !!(modelData.icon_path && modelData.icon_path.length > 0)
+                            readonly property bool hasLogo: !!(delegateRoot.icon_path && delegateRoot.icon_path.length > 0)
                             anchors.fill: parent
                             anchors.leftMargin: 14
                             anchors.rightMargin: 14
@@ -795,10 +958,11 @@ Item {
                             color: rowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
                             border.width: 1
                             border.color: rowHov.hovered ? Theme.outline : Theme.outlineVariant
-                            opacity: modelData.enabled ? 1.0 : 0.68
+                            opacity: delegateRoot.is_enabled ? 1.0 : 0.68
 
                             Behavior on color { ColorAnimation { duration: 100 } }
                             Behavior on border.color { ColorAnimation { duration: 100 } }
+                            Behavior on opacity { NumberAnimation { duration: 140 } }
 
                             // Right-click anywhere on row -> open context menu at mouse position
                             MouseArea {
@@ -806,7 +970,7 @@ Item {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.RightButton
                                 onClicked: function(mouse) {
-                                    contentContextMenu.showAt(rowRightClick, mouse.x, mouse.y, modelData)
+                                    contentContextMenu.showAt(rowRightClick, mouse.x, mouse.y, delegateRoot.menuPayload())
                                 }
                             }
 
@@ -824,8 +988,8 @@ Item {
                                         anchors.fill: parent
                                         visible: contentRow.hasLogo
                                         radius: Theme.radiusSm
-                                        source: contentRow.hasLogo ? ("file://" + modelData.icon_path) : ""
-                                        cache: false
+                                        source: contentRow.hasLogo ? ("file://" + delegateRoot.icon_path) : ""
+                                        cache: true
                                     }
 
                                     Rectangle {
@@ -841,13 +1005,13 @@ Item {
                                         anchors.fill: parent
                                         visible: !contentRow.hasLogo
                                         radius: Theme.radiusSm
-                                        color: modelData.enabled ? Theme.primaryContainer : Theme.surfaceContainer
+                                        color: delegateRoot.is_enabled ? Theme.primaryContainer : Theme.surfaceContainer
 
                                         Icon {
                                             anchors.centerIn: parent
-                                            path: panel.iconForType(modelData.content_type)
+                                            path: panel.iconForType(delegateRoot.content_type)
                                             width: 18; height: 18
-                                            color: modelData.enabled ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                                            color: delegateRoot.is_enabled ? Theme.primaryContainerContent : Theme.surfaceContentVariant
                                         }
                                     }
                                 }
@@ -863,7 +1027,7 @@ Item {
                                         Layout.fillWidth: true
                                         role: "body"
                                         font.bold: true
-                                        text: modelData.name || ""
+                                        text: delegateRoot.item_name
                                         elide: Text.ElideRight
                                     }
 
@@ -872,9 +1036,9 @@ Item {
                                         role: "caption"
                                         muted: true
                                         elide: Text.ElideRight
-                                        text: (modelData.author && modelData.author.length > 0)
-                                            ? qsTr("by %1").arg(modelData.author)
-                                            : panel.formatBytes(modelData.size_bytes)
+                                        text: delegateRoot.author.length > 0
+                                            ? qsTr("by %1").arg(delegateRoot.author)
+                                            : panel.formatBytes(delegateRoot.size_bytes)
                                     }
                                 }
 
@@ -890,9 +1054,9 @@ Item {
                                         role: "bodySmall"
                                         font.bold: true
                                         elide: Text.ElideRight
-                                        text: (modelData.version && modelData.version.length > 0)
-                                            ? ("v" + modelData.version)
-                                            : panel.formatBytes(modelData.size_bytes)
+                                        text: delegateRoot.item_version.length > 0
+                                            ? ("v" + delegateRoot.item_version)
+                                            : panel.formatBytes(delegateRoot.size_bytes)
                                     }
 
                                     Txt {
@@ -900,9 +1064,9 @@ Item {
                                         role: "caption"
                                         muted: true
                                         elide: Text.ElideMiddle
-                                        text: (modelData.filename || "")
-                                            + ((modelData.version && modelData.version.length > 0)
-                                                ? (" • " + panel.formatBytes(modelData.size_bytes))
+                                        text: delegateRoot.item_filename
+                                            + (delegateRoot.item_version.length > 0
+                                                ? (" • " + panel.formatBytes(delegateRoot.size_bytes))
                                                 : "")
                                     }
                                 }
@@ -923,7 +1087,7 @@ Item {
                                         spacing: 5
 
                                         Icon {
-                                            path: panel.iconForType(modelData.content_type)
+                                            path: panel.iconForType(delegateRoot.content_type)
                                             width: 12; height: 12
                                             color: Theme.primary
                                         }
@@ -931,20 +1095,21 @@ Item {
                                         Txt {
                                             role: "caption"
                                             font.bold: true
-                                            text: panel.labelForType(modelData.content_type)
+                                            text: panel.labelForType(delegateRoot.content_type)
                                             color: Theme.surfaceContentVariant
                                         }
                                     }
                                 }
 
-                                // Nectar Native Toggle Switch
+                                // Nectar Native Toggle Switch (O(1) in-place update, smooth animation!)
                                 Toggle {
-                                    checked: !!modelData.enabled
-                                    label: qsTr("Toggle %1").arg(modelData.name || "")
-                                    onToggled: {
-                                        AppController.toggleInstanceContent(panel.instanceId, modelData.subfolder, modelData.filename)
-                                        panel.reload()
-                                    }
+                                    checked: delegateRoot.is_enabled
+                                    label: qsTr("Toggle %1").arg(delegateRoot.item_name)
+                                    onToggled: panel.toggleItem(
+                                        delegateRoot.item_key,
+                                        delegateRoot.subfolder,
+                                        delegateRoot.item_filename
+                                    )
                                 }
 
                                 // Row Actions Menu (...) -> opens right below the 3-dot button
@@ -956,7 +1121,7 @@ Item {
                                         itemMenuBtn,
                                         itemMenuBtn.width - contentContextMenu.width,
                                         itemMenuBtn.height + 4,
-                                        modelData
+                                        delegateRoot.menuPayload()
                                     )
                                 }
                             }
@@ -1134,8 +1299,7 @@ Item {
                         var item = contentContextMenu.targetItem
                         contentContextMenu.close()
                         if (item) {
-                            AppController.toggleInstanceContent(panel.instanceId, item.subfolder, item.filename)
-                            panel.reload()
+                            panel.toggleItem(item.item_key, item.subfolder, item.filename)
                         }
                     }
                 }
@@ -1278,11 +1442,11 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (panel.deleteTarget) {
-                                AppController.deleteInstanceContent(panel.instanceId, panel.deleteTarget.subfolder, panel.deleteTarget.filename)
-                            }
+                            var target = panel.deleteTarget
                             deleteItemDialog.close()
-                            panel.reload()
+                            if (target) {
+                                panel.deleteItem(target.item_key, target.subfolder, target.filename)
+                            }
                         }
                     }
                 }

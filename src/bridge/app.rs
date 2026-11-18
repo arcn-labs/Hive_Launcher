@@ -267,6 +267,15 @@ pub mod qobject {
         ) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "toggleInstanceContentJson"]
+        fn toggle_instance_content_json(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            subfolder: &QString,
+            filename: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "deleteInstanceContent"]
         fn delete_instance_content(
             self: Pin<&mut AppController>,
@@ -833,8 +842,6 @@ impl qobject::AppController {
         let count = instances.len() as i32;
         let json_str = runtime.block_on(instance_svc.instances_json());
 
-        let rev = self.instance_icon_revision() + 1;
-        self.as_mut().set_instance_icon_revision(rev);
         self.as_mut().set_instance_count(count);
         self.as_mut().set_instances_json(QString::from(json_str.as_str()));
 
@@ -1109,6 +1116,35 @@ impl qobject::AppController {
             Err(e) => {
                 self.as_mut().toast(QString::from(e.as_str()));
                 false
+            }
+        }
+    }
+
+    pub fn toggle_instance_content_json(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        subfolder: &QString,
+        filename: &QString,
+    ) -> QString {
+        let id_str = id.to_string();
+        let sub_str = subfolder.to_string();
+        let file_str = filename.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.toggle_content_detailed(&id_str, &sub_str, &file_str)) {
+            Ok((now_enabled, new_filename)) => {
+                let fp = runtime.block_on(instance_svc.content_fingerprint(&id_str));
+                let payload = serde_json::json!({
+                    "ok": true,
+                    "enabled": now_enabled,
+                    "new_filename": new_filename,
+                    "fingerprint": fp,
+                });
+                QString::from(payload.to_string().as_str())
+            }
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                QString::from("{\"ok\":false}")
             }
         }
     }

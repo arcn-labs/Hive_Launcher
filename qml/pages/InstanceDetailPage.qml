@@ -141,11 +141,10 @@ Item {
                     RoundedImage {
                         anchors.fill: parent
                         radius: 14
-                        cache: false
+                        cache: true
                         source: {
-                            var rev = (typeof AppController !== "undefined" && AppController.instanceIconRevision) ? AppController.instanceIconRevision : 0
                             if (currentInstance && currentInstance.icon_path && currentInstance.icon_path.length > 0) {
-                                return "file://" + currentInstance.icon_path + "?rev=" + rev
+                                return "file://" + currentInstance.icon_path + "?rev=" + (currentInstance.icon_rev || 0)
                             }
                             var sym = (currentInstance && currentInstance.icon_config && currentInstance.icon_config.symbol) ? currentInstance.icon_config.symbol : "grass-block"
                             return "qrc:/instance-icons/" + sym + ".png"

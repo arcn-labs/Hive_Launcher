@@ -66,6 +66,8 @@ pub struct InstanceData {
     #[serde(default)]
     pub icon_path: Option<String>,
     #[serde(default)]
+    pub icon_rev: u64,
+    #[serde(default)]
     pub java_path: Option<String>,
     #[serde(default)]
     pub ram_mb: Option<u32>,
