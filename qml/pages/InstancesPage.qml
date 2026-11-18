@@ -518,6 +518,9 @@ Item {
             }
             iconEditorModal.open(sym, bg, c1, c2)
         }
+        onBrowseContentRequested: {
+            if (typeof window !== "undefined") window.page = "explore"
+        }
     }
 
     // ============================================================

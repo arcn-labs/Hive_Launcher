@@ -1,0 +1,1152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls
+import app.nectar
+
+// Native Nectar Unified Content Control Panel.
+// Manages Mods, Resource Packs, Shaders, and Data Packs in one clean theme-native view
+// with hover-open category/sort dropdowns, Nectar Segmented status control,
+// embedded mod/pack logo & metadata extraction, toggling, and deletion.
+Item {
+    id: panel
+    property string instanceId: ""
+    signal browseRequested()
+
+    // Data & filter state
+    property var allItems: []
+    property string searchQuery: ""
+    property string categoryFilter: "all" // "all", "mod", "resourcepack", "shaderpack", "datapack"
+    property string statusFilter: "all"   // "all", "enabled", "disabled"
+    property string sortKey: "name_asc"   // "name_asc", "name_desc", "enabled", "type", "size"
+    property var deleteTarget: null
+
+    readonly property var categoryCounts: {
+        var c = { all: 0, mod: 0, resourcepack: 0, shaderpack: 0, datapack: 0 }
+        var list = panel.allItems || []
+        c.all = list.length
+        for (var i = 0; i < list.length; i++) {
+            var t = list[i].content_type
+            if (t === "mod") c.mod++
+            else if (t === "resourcepack") c.resourcepack++
+            else if (t === "shaderpack") c.shaderpack++
+            else if (t === "datapack") c.datapack++
+        }
+        return c
+    }
+
+    readonly property int enabledCount: {
+        var list = panel.filteredItems
+        var n = 0
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].enabled) n++
+        }
+        return n
+    }
+
+    readonly property var filteredItems: {
+        var list = (panel.allItems || []).slice()
+        var cat = panel.categoryFilter
+        var status = panel.statusFilter
+        var q = panel.searchQuery.trim().toLowerCase()
+
+        if (cat !== "all") {
+            list = list.filter(function(item) { return item.content_type === cat })
+        }
+        if (status === "enabled") {
+            list = list.filter(function(item) { return !!item.enabled })
+        } else if (status === "disabled") {
+            list = list.filter(function(item) { return !item.enabled })
+        }
+        if (q.length > 0) {
+            list = list.filter(function(item) {
+                return (item.name && item.name.toLowerCase().indexOf(q) !== -1)
+                    || (item.filename && item.filename.toLowerCase().indexOf(q) !== -1)
+                    || (item.author && item.author.toLowerCase().indexOf(q) !== -1)
+            })
+        }
+
+        var sk = panel.sortKey
+        list.sort(function(a, b) {
+            if (sk === "name_desc") {
+                return (b.name || "").toLowerCase().localeCompare((a.name || "").toLowerCase())
+            } else if (sk === "enabled") {
+                if (a.enabled !== b.enabled) return a.enabled ? -1 : 1
+                return (a.name || "").toLowerCase().localeCompare((b.name || "").toLowerCase())
+            } else if (sk === "type") {
+                var tc = (a.content_type || "").localeCompare(b.content_type || "")
+                if (tc !== 0) return tc
+                return (a.name || "").toLowerCase().localeCompare((b.name || "").toLowerCase())
+            } else if (sk === "size") {
+                var diff = (b.size_bytes || 0) - (a.size_bytes || 0)
+                if (diff !== 0) return diff
+            }
+            return (a.name || "").toLowerCase().localeCompare((b.name || "").toLowerCase())
+        })
+        return list
+    }
+
+    readonly property string activeCategoryLabel: {
+        if (categoryFilter === "mod") return qsTr("Mods")
+        if (categoryFilter === "resourcepack") return qsTr("Resource Packs")
+        if (categoryFilter === "shaderpack") return qsTr("Shaders")
+        if (categoryFilter === "datapack") return qsTr("Data Packs")
+        return qsTr("All Content")
+    }
+
+    readonly property string activeCategoryIcon: iconForType(categoryFilter)
+
+    readonly property string activeSortLabel: {
+        if (sortKey === "name_desc") return qsTr("Name (Z-A)")
+        if (sortKey === "enabled") return qsTr("Enabled")
+        if (sortKey === "type") return qsTr("Category")
+        if (sortKey === "size") return qsTr("Size")
+        return qsTr("Name (A-Z)")
+    }
+
+    function iconForType(t) {
+        if (t === "mod") return Icons.cube
+        if (t === "resourcepack") return Icons.photo
+        if (t === "shaderpack") return Icons.sparkle
+        if (t === "datapack") return Icons.fileCode
+        return Icons.deck
+    }
+
+    function labelForType(t) {
+        if (t === "mod") return qsTr("Mod")
+        if (t === "resourcepack") return qsTr("Resource Pack")
+        if (t === "shaderpack") return qsTr("Shader")
+        if (t === "datapack") return qsTr("Data Pack")
+        return qsTr("Item")
+    }
+
+    function subfolderForFilter(f) {
+        if (f === "mod") return "mods"
+        if (f === "resourcepack") return "resourcepacks"
+        if (f === "shaderpack") return "shaderpacks"
+        if (f === "datapack") return "datapacks"
+        return ""
+    }
+
+    function formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return qsTr("Folder")
+        var units = ["B", "KB", "MB", "GB"]
+        var i = Math.floor(Math.log(bytes) / Math.log(1024))
+        if (i < 0) i = 0
+        if (i >= units.length) i = units.length - 1
+        var val = bytes / Math.pow(1024, i)
+        return (i === 0 ? val.toFixed(0) : val.toFixed(1)) + " " + units[i]
+    }
+
+    function reload() {
+        if (!panel.instanceId) {
+            allItems = []
+            return
+        }
+        try {
+            allItems = JSON.parse(AppController.getInstanceContent(panel.instanceId))
+        } catch(e) {
+            allItems = []
+        }
+    }
+
+    onInstanceIdChanged: {
+        categoryFilter = "all"
+        statusFilter = "all"
+        searchQuery = ""
+        contentSearchInput.text = ""
+        reload()
+    }
+
+    // Hover close timers for smooth hover-to-open dropdowns
+    Timer {
+        id: catCloseTimer
+        interval: 180
+        onTriggered: {
+            if (!catBtnHov.containsMouse && !catPopupHover.hovered) {
+                categoryPopup.close()
+            }
+        }
+    }
+
+    Timer {
+        id: sortCloseTimer
+        interval: 180
+        onTriggered: {
+            if (!sortBtnHov.containsMouse && !sortPopupHover.hovered) {
+                sortPopup.close()
+            }
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 12
+
+        // ========================================================
+        // TOP CONTROL TOOLBAR: Search + Hover Dropdowns + Refresh + Folder
+        // ========================================================
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            // Search Input
+            Rectangle {
+                Layout.fillWidth: true
+                height: 38
+                radius: Theme.radiusSm
+                color: Theme.surfaceContainerHighest
+                border.width: contentSearchInput.activeFocus ? 1.5 : 1
+                border.color: contentSearchInput.activeFocus ? Theme.primary : Theme.outlineVariant
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 8
+                    spacing: 8
+
+                    Icon {
+                        path: Icons.search
+                        width: 14; height: 14
+                        color: Theme.surfaceContentVariant
+                    }
+
+                    TextInput {
+                        id: contentSearchInput
+                        Layout.fillWidth: true
+                        font.pixelSize: 13
+                        color: Theme.surfaceContent
+                        selectByMouse: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        onTextChanged: panel.searchQuery = text
+
+                        Text {
+                            anchors.fill: parent
+                            text: panel.allItems.length > 0
+                                ? qsTr("Search %1 installed items...").arg(panel.allItems.length)
+                                : qsTr("Search installed content...")
+                            color: Theme.surfaceContentVariant
+                            opacity: 0.6
+                            font: parent.font
+                            verticalAlignment: Text.AlignVCenter
+                            visible: !parent.text && !parent.activeFocus
+                        }
+                    }
+
+                    Rectangle {
+                        width: 18; height: 18; radius: 9
+                        visible: contentSearchInput.text.length > 0
+                        color: clrSearchHov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+
+                        Icon {
+                            anchors.centerIn: parent
+                            path: Icons.close
+                            width: 11; height: 11
+                            color: Theme.surfaceContentVariant
+                        }
+
+                        MouseArea {
+                            id: clrSearchHov
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: contentSearchInput.text = ""
+                        }
+                    }
+                }
+            }
+
+            // Category Filter Dropdown (Opens smoothly on hover or click)
+            Rectangle {
+                id: categoryBtn
+                height: 38
+                implicitWidth: catBtnRow.implicitWidth + 24
+                radius: Theme.radiusSm
+                color: (panel.categoryFilter !== "all" || categoryPopup.opened)
+                    ? Theme.primaryContainer
+                    : (catBtnHov.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainer)
+                border.width: 1
+                border.color: (panel.categoryFilter !== "all" || categoryPopup.opened) ? Theme.primary : Theme.outlineVariant
+
+                Behavior on color { ColorAnimation { duration: 110 } }
+
+                RowLayout {
+                    id: catBtnRow
+                    anchors.centerIn: parent
+                    spacing: 7
+
+                    Icon {
+                        path: panel.activeCategoryIcon
+                        width: 15; height: 15
+                        color: (panel.categoryFilter !== "all" || categoryPopup.opened) ? Theme.primaryContainerContent : Theme.primary
+                    }
+
+                    Txt {
+                        role: "label"
+                        font.bold: panel.categoryFilter !== "all"
+                        text: panel.activeCategoryLabel
+                        color: (panel.categoryFilter !== "all" || categoryPopup.opened) ? Theme.primaryContainerContent : Theme.surfaceContent
+                    }
+
+                    Txt {
+                        visible: (panel.categoryCounts[panel.categoryFilter] || 0) > 0
+                        role: "caption"
+                        text: "(" + (panel.categoryCounts[panel.categoryFilter] || 0) + ")"
+                        color: (panel.categoryFilter !== "all" || categoryPopup.opened) ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                    }
+
+                    Icon {
+                        path: Icons.chevronDown
+                        width: 12; height: 12
+                        rotation: categoryPopup.opened ? 180 : 0
+                        Behavior on rotation { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        color: (panel.categoryFilter !== "all" || categoryPopup.opened) ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                    }
+                }
+
+                MouseArea {
+                    id: catBtnHov
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: {
+                        catCloseTimer.stop()
+                        if (sortPopup.opened) sortPopup.close()
+                        if (!categoryPopup.opened) categoryPopup.open()
+                    }
+                    onExited: catCloseTimer.restart()
+                    onClicked: {
+                        if (categoryPopup.opened) categoryPopup.close()
+                        else categoryPopup.open()
+                    }
+                }
+
+                Popup {
+                    id: categoryPopup
+                    y: parent.height + 2
+                    x: parent.width - width
+                    width: 224
+                    padding: 6
+                    modal: false
+                    focus: false
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                    enter: Transition {
+                        ParallelAnimation {
+                            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+                            NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+                        }
+                    }
+                    exit: Transition {
+                        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.InCubic }
+                    }
+
+                    background: Rectangle {
+                        radius: Theme.radiusSm
+                        color: Theme.surfaceContainerHighest
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+                    }
+
+                    contentItem: Item {
+                        implicitWidth: catPopCol.implicitWidth
+                        implicitHeight: catPopCol.implicitHeight
+
+                        HoverHandler {
+                            id: catPopupHover
+                            onHoveredChanged: {
+                                if (hovered) catCloseTimer.stop()
+                                else catCloseTimer.restart()
+                            }
+                        }
+
+                        ColumnLayout {
+                            id: catPopCol
+                            anchors.fill: parent
+                            spacing: 2
+
+                            Repeater {
+                                model: [
+                                    { id: "all",          label: qsTr("All Content"),    icon: Icons.deck },
+                                    { id: "mod",          label: qsTr("Mods"),           icon: Icons.cube },
+                                    { id: "resourcepack", label: qsTr("Resource Packs"), icon: Icons.photo },
+                                    { id: "shaderpack",   label: qsTr("Shaders"),        icon: Icons.sparkle },
+                                    { id: "datapack",     label: qsTr("Data Packs"),     icon: Icons.fileCode }
+                                ]
+
+                                Rectangle {
+                                    id: catOpt
+                                    readonly property bool selected: panel.categoryFilter === modelData.id
+                                    readonly property int itemCount: panel.categoryCounts[modelData.id] || 0
+                                    Layout.fillWidth: true
+                                    height: 34
+                                    radius: Theme.radiusSm
+                                    color: catOpt.selected ? Theme.primaryContainer : (catOptHov.containsMouse ? Theme.surfaceContainerHigh : "transparent")
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        Icon {
+                                            path: modelData.icon
+                                            width: 15; height: 15
+                                            color: catOpt.selected ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                                        }
+
+                                        Txt {
+                                            Layout.fillWidth: true
+                                            role: "bodySmall"
+                                            font.bold: catOpt.selected
+                                            text: modelData.label
+                                            color: catOpt.selected ? Theme.primaryContainerContent : Theme.surfaceContent
+                                        }
+
+                                        Rectangle {
+                                            height: 20
+                                            implicitWidth: Math.max(22, catCntTxt.implicitWidth + 10)
+                                            radius: 10
+                                            color: catOpt.selected
+                                                ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.25)
+                                                : Theme.surfaceContainer
+
+                                            Txt {
+                                                id: catCntTxt
+                                                anchors.centerIn: parent
+                                                role: "caption"
+                                                text: catOpt.itemCount.toString()
+                                                color: catOpt.selected ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                                            }
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: catOptHov
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            panel.categoryFilter = modelData.id
+                                            categoryPopup.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sort Dropdown (Opens smoothly on hover or click)
+            Rectangle {
+                id: sortBtn
+                height: 38
+                implicitWidth: sortBtnRow.implicitWidth + 22
+                radius: Theme.radiusSm
+                color: sortPopup.opened
+                    ? Theme.primaryContainer
+                    : (sortBtnHov.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainer)
+                border.width: 1
+                border.color: sortPopup.opened ? Theme.primary : Theme.outlineVariant
+
+                Behavior on color { ColorAnimation { duration: 110 } }
+
+                RowLayout {
+                    id: sortBtnRow
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    Icon {
+                        path: Icons.sort
+                        width: 14; height: 14
+                        color: sortPopup.opened ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                    }
+
+                    Txt {
+                        role: "bodySmall"
+                        text: panel.activeSortLabel
+                        color: sortPopup.opened ? Theme.primaryContainerContent : Theme.surfaceContent
+                    }
+
+                    Icon {
+                        path: Icons.chevronDown
+                        width: 12; height: 12
+                        rotation: sortPopup.opened ? 180 : 0
+                        Behavior on rotation { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        color: sortPopup.opened ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                    }
+                }
+
+                MouseArea {
+                    id: sortBtnHov
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: {
+                        sortCloseTimer.stop()
+                        if (categoryPopup.opened) categoryPopup.close()
+                        if (!sortPopup.opened) sortPopup.open()
+                    }
+                    onExited: sortCloseTimer.restart()
+                    onClicked: {
+                        if (sortPopup.opened) sortPopup.close()
+                        else sortPopup.open()
+                    }
+                }
+
+                Popup {
+                    id: sortPopup
+                    y: parent.height + 2
+                    x: parent.width - width
+                    width: 180
+                    padding: 6
+                    modal: false
+                    focus: false
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+
+                    enter: Transition {
+                        ParallelAnimation {
+                            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+                            NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+                        }
+                    }
+                    exit: Transition {
+                        NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.InCubic }
+                    }
+
+                    background: Rectangle {
+                        radius: Theme.radiusSm
+                        color: Theme.surfaceContainerHighest
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+                    }
+
+                    contentItem: Item {
+                        implicitWidth: sortPopCol.implicitWidth
+                        implicitHeight: sortPopCol.implicitHeight
+
+                        HoverHandler {
+                            id: sortPopupHover
+                            onHoveredChanged: {
+                                if (hovered) sortCloseTimer.stop()
+                                else sortCloseTimer.restart()
+                            }
+                        }
+
+                        ColumnLayout {
+                            id: sortPopCol
+                            anchors.fill: parent
+                            spacing: 2
+
+                            Repeater {
+                                model: [
+                                    { id: "name_asc",  label: qsTr("Name (A-Z)") },
+                                    { id: "name_desc", label: qsTr("Name (Z-A)") },
+                                    { id: "enabled",   label: qsTr("Enabled First") },
+                                    { id: "type",      label: qsTr("Category") },
+                                    { id: "size",      label: qsTr("Size (Largest)") }
+                                ]
+
+                                Rectangle {
+                                    id: sOpt
+                                    readonly property bool selected: panel.sortKey === modelData.id
+                                    Layout.fillWidth: true
+                                    height: 32
+                                    radius: Theme.radiusSm
+                                    color: sOpt.selected ? Theme.primaryContainer : (sOptHov.containsMouse ? Theme.surfaceContainerHigh : "transparent")
+
+                                    Txt {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "bodySmall"
+                                        font.bold: sOpt.selected
+                                        text: modelData.label
+                                        color: sOpt.selected ? Theme.primaryContainerContent : Theme.surfaceContent
+                                    }
+
+                                    MouseArea {
+                                        id: sOptHov
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            panel.sortKey = modelData.id
+                                            sortPopup.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Refresh button
+            IconButton {
+                iconPath: Icons.refresh
+                label: qsTr("Refresh Content")
+                tonal: true
+                onClicked: panel.reload()
+            }
+
+            // Smart Folder Opener
+            Item {
+                width: folderToolBtn.implicitWidth
+                height: folderToolBtn.implicitHeight
+
+                IconButton {
+                    id: folderToolBtn
+                    iconPath: Icons.folder
+                    label: panel.categoryFilter === "all"
+                        ? qsTr("Open Content Folders")
+                        : qsTr("Open %1 Folder").arg(panel.activeCategoryLabel)
+                    tonal: true
+                    onClicked: {
+                        var sub = panel.subfolderForFilter(panel.categoryFilter)
+                        if (sub.length > 0) {
+                            AppController.openInstanceSubfolder(panel.instanceId, sub)
+                        } else {
+                            folderMenuPopup.open()
+                        }
+                    }
+                }
+
+                Popup {
+                    id: folderMenuPopup
+                    y: parent.height + 6
+                    x: parent.width - width
+                    width: 205
+                    padding: 6
+                    background: Rectangle {
+                        radius: Theme.radiusSm
+                        color: Theme.surfaceContainerHighest
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+                    }
+
+                    contentItem: ColumnLayout {
+                        spacing: 2
+
+                        Repeater {
+                            model: [
+                                { sub: "mods",          label: qsTr("Open Mods Folder"),    icon: Icons.cube },
+                                { sub: "resourcepacks", label: qsTr("Open Resource Packs"), icon: Icons.photo },
+                                { sub: "shaderpacks",   label: qsTr("Open Shader Packs"),   icon: Icons.sparkle },
+                                { sub: "datapacks",     label: qsTr("Open Data Packs"),     icon: Icons.fileCode }
+                            ]
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 32
+                                radius: Theme.radiusSm
+                                color: fmHov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    spacing: 8
+                                    Icon { path: modelData.icon; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                                    Txt { role: "bodySmall"; text: modelData.label }
+                                }
+
+                                MouseArea {
+                                    id: fmHov
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        folderMenuPopup.close()
+                                        AppController.openInstanceSubfolder(panel.instanceId, modelData.sub)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ========================================================
+        // CONTENT CONTAINER CARD (Smooth curvy corners all around)
+        // ========================================================
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: Theme.radiusMd
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 1
+                spacing: 0
+
+                // Top Status Strip (curved top corners matching parent radius)
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 46
+                    topLeftRadius: Math.max(0, Theme.radiusMd - 1)
+                    topRightRadius: Math.max(0, Theme.radiusMd - 1)
+                    bottomLeftRadius: 0
+                    bottomRightRadius: 0
+                    color: Theme.surfaceContainerHigh
+                    visible: panel.allItems.length > 0
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Txt {
+                            role: "caption"
+                            muted: true
+                            text: qsTr("%1 item(s) • %2 enabled").arg(panel.filteredItems.length).arg(panel.enabledCount)
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        // Native Nectar Segmented Control (System/Light/Dark sliding pill style)
+                        Segmented {
+                            implicitHeight: 32
+                            trackColor: Theme.surfaceContainer
+                            value: panel.statusFilter
+                            options: [
+                                { value: "all",      label: qsTr("All") },
+                                { value: "enabled",  label: qsTr("Enabled") },
+                                { value: "disabled", label: qsTr("Disabled") }
+                            ]
+                            onPicked: function(v) { panel.statusFilter = v }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: Theme.outlineVariant
+                    }
+                }
+
+                // Content List (symmetrical 12px left/right padding, zero phantom right gap)
+                ListView {
+                    id: contentList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: panel.filteredItems
+                    boundsBehavior: Flickable.StopAtBounds
+                    topMargin: 12
+                    bottomMargin: 12
+                    spacing: 8
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    delegate: Rectangle {
+                        id: contentRow
+                        readonly property bool hasLogo: !!(modelData.icon_path && modelData.icon_path.length > 0)
+                        x: 12
+                        width: contentList.width - 24
+                        height: 62
+                        radius: Theme.radiusSm
+                        color: rowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                        border.width: 1
+                        border.color: rowHov.hovered ? Theme.outline : Theme.outlineVariant
+                        opacity: modelData.enabled ? 1.0 : 0.68
+
+                        Behavior on color { ColorAnimation { duration: 100 } }
+                        Behavior on border.color { ColorAnimation { duration: 100 } }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 12
+
+                            // Real Mod/Pack Logo OR Category Icon Fallback
+                            Item {
+                                width: 40; height: 40
+
+                                RoundedImage {
+                                    anchors.fill: parent
+                                    visible: contentRow.hasLogo
+                                    radius: Theme.radiusSm
+                                    source: contentRow.hasLogo ? ("file://" + modelData.icon_path) : ""
+                                    cache: false
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: contentRow.hasLogo
+                                    radius: Theme.radiusSm
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: Theme.outlineVariant
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: !contentRow.hasLogo
+                                    radius: Theme.radiusSm
+                                    color: modelData.enabled ? Theme.primaryContainer : Theme.surfaceContainer
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        path: panel.iconForType(modelData.content_type)
+                                        width: 18; height: 18
+                                        color: modelData.enabled ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                                    }
+                                }
+                            }
+
+                            // Name + Category Pill + Version + Author/Filename/Size
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Txt {
+                                        role: "body"
+                                        font.bold: true
+                                        text: modelData.name || ""
+                                        elide: Text.ElideRight
+                                        Layout.maximumWidth: parent.width - typeTag.implicitWidth - (verTxt.visible ? verTxt.implicitWidth + 16 : 0) - 16
+                                    }
+
+                                    Rectangle {
+                                        id: typeTag
+                                        height: 20
+                                        implicitWidth: typeTagTxt.implicitWidth + 12
+                                        radius: Theme.fluent ? 4 : height / 2
+                                        color: Theme.surfaceContainer
+                                        border.width: 1
+                                        border.color: Theme.outlineVariant
+
+                                        Txt {
+                                            id: typeTagTxt
+                                            anchors.centerIn: parent
+                                            role: "caption"
+                                            text: panel.labelForType(modelData.content_type)
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
+
+                                    Txt {
+                                        id: verTxt
+                                        visible: !!(modelData.version && modelData.version.length > 0)
+                                        role: "caption"
+                                        muted: true
+                                        text: modelData.version ? ("v" + modelData.version) : ""
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+                                }
+
+                                Txt {
+                                    Layout.fillWidth: true
+                                    role: "caption"
+                                    muted: true
+                                    elide: Text.ElideMiddle
+                                    text: (modelData.author && modelData.author.length > 0 ? (qsTr("by %1").arg(modelData.author) + " • ") : "")
+                                        + (modelData.filename || "")
+                                        + " • " + panel.formatBytes(modelData.size_bytes)
+                                }
+                            }
+
+                            // Nectar Native Toggle Switch
+                            Toggle {
+                                checked: !!modelData.enabled
+                                label: qsTr("Toggle %1").arg(modelData.name || "")
+                                onToggled: {
+                                    AppController.toggleInstanceContent(panel.instanceId, modelData.subfolder, modelData.filename)
+                                    panel.reload()
+                                }
+                            }
+
+                            // Row Actions Menu (...)
+                            Item {
+                                width: itemMenuBtn.implicitWidth
+                                height: itemMenuBtn.implicitHeight
+
+                                IconButton {
+                                    id: itemMenuBtn
+                                    iconPath: Icons.more
+                                    label: qsTr("Item Options")
+                                    onClicked: itemMenuPopup.open()
+                                }
+
+                                Popup {
+                                    id: itemMenuPopup
+                                    y: parent.height + 4
+                                    x: parent.width - width
+                                    width: 190
+                                    padding: 6
+                                    background: Rectangle {
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: 1
+                                        border.color: Theme.outlineVariant
+                                    }
+
+                                    contentItem: ColumnLayout {
+                                        spacing: 2
+
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
+                                            color: im1Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                                                Icon { path: Icons.folder; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                                                Txt { role: "bodySmall"; text: qsTr("Open Folder") }
+                                            }
+                                            MouseArea {
+                                                id: im1Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    itemMenuPopup.close()
+                                                    AppController.openInstanceSubfolder(panel.instanceId, modelData.subfolder)
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
+                                            color: im2Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                                                Icon { path: Icons.copy; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                                                Txt { role: "bodySmall"; text: qsTr("Copy Filename") }
+                                            }
+                                            MouseArea {
+                                                id: im2Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    itemMenuPopup.close()
+                                                    AppController.copyToClipboard(modelData.filename || "")
+                                                    AppController.toast(qsTr("Filename copied"))
+                                                }
+                                            }
+                                        }
+
+                                        Divider { Layout.fillWidth: true }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
+                                            color: im3Hov.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
+                                            RowLayout {
+                                                anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                                                Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
+                                                Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
+                                            }
+                                            MouseArea {
+                                                id: im3Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    itemMenuPopup.close()
+                                                    panel.deleteTarget = modelData
+                                                    deleteItemDialog.open()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HoverHandler { id: rowHov }
+                    }
+
+                    // Empty State
+                    Item {
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: 220
+                        visible: contentList.count === 0
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 48, 420)
+                            spacing: 10
+
+                            Icon {
+                                Layout.alignment: Qt.AlignHCenter
+                                path: panel.searchQuery.trim().length > 0 ? Icons.search : panel.activeCategoryIcon
+                                width: 40; height: 40
+                                color: Theme.surfaceContentVariant
+                                opacity: 0.75
+                            }
+
+                            Txt {
+                                Layout.alignment: Qt.AlignHCenter
+                                role: "title"
+                                text: {
+                                    if (panel.searchQuery.trim().length > 0 || panel.statusFilter !== "all") {
+                                        return qsTr("No matching items")
+                                    }
+                                    if (panel.categoryFilter === "mod") return qsTr("No mods installed")
+                                    if (panel.categoryFilter === "resourcepack") return qsTr("No resource packs installed")
+                                    if (panel.categoryFilter === "shaderpack") return qsTr("No shaders installed")
+                                    if (panel.categoryFilter === "datapack") return qsTr("No data packs installed")
+                                    return qsTr("No content installed")
+                                }
+                            }
+
+                            Txt {
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                role: "bodySmall"
+                                muted: true
+                                text: {
+                                    if (panel.searchQuery.trim().length > 0 || panel.statusFilter !== "all") {
+                                        return qsTr("Try clearing your search or status filter.")
+                                    }
+                                    if (panel.categoryFilter === "mod") return qsTr("Drop .jar files into the mods folder or browse Explore to add mods.")
+                                    if (panel.categoryFilter === "resourcepack") return qsTr("Drop .zip packs into the resourcepacks folder or browse Explore.")
+                                    if (panel.categoryFilter === "shaderpack") return qsTr("Drop shader packs into the shaderpacks folder or browse Explore.")
+                                    if (panel.categoryFilter === "datapack") return qsTr("Drop data packs into the datapacks folder to manage them here.")
+                                    return qsTr("Add mods, resource packs, shaders, or data packs to manage all your instance content here.")
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.alignment: Qt.AlignHCenter
+                                spacing: 10
+                                Layout.topMargin: 4
+
+                                Button {
+                                    visible: panel.searchQuery.trim().length > 0 || panel.statusFilter !== "all"
+                                    variant: "tonal"
+                                    iconPath: Icons.close
+                                    text: qsTr("Reset Filters")
+                                    onClicked: {
+                                        contentSearchInput.text = ""
+                                        panel.statusFilter = "all"
+                                    }
+                                }
+
+                                Button {
+                                    visible: panel.searchQuery.trim().length === 0 && panel.statusFilter === "all"
+                                    variant: "fill"
+                                    iconPath: Icons.compass
+                                    text: qsTr("Browse Content")
+                                    onClicked: panel.browseRequested()
+                                }
+
+                                Button {
+                                    visible: panel.searchQuery.trim().length === 0 && panel.statusFilter === "all"
+                                    variant: "tonal"
+                                    iconPath: Icons.folder
+                                    text: panel.categoryFilter === "all"
+                                        ? qsTr("Open Instance Folder")
+                                        : qsTr("Open %1 Folder").arg(panel.activeCategoryLabel)
+                                    onClicked: {
+                                        var sub = panel.subfolderForFilter(panel.categoryFilter)
+                                        if (sub.length > 0) {
+                                            AppController.openInstanceSubfolder(panel.instanceId, sub)
+                                        } else {
+                                            AppController.openInstanceFolder(panel.instanceId)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ========================================================
+    // MODAL: DELETE CONTENT ITEM CONFIRMATION
+    // ========================================================
+    Popup {
+        id: deleteItemDialog
+        anchors.centerIn: parent
+        width: 370
+        padding: 20
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.45) }
+        background: Rectangle {
+            radius: Theme.radiusMd
+            color: Theme.surfaceContainerHighest
+            border.width: 1
+            border.color: Theme.outlineVariant
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 14
+
+            RowLayout {
+                spacing: 10
+                Icon { path: Icons.warning; width: 20; height: 20; color: Theme.error }
+                Txt {
+                    role: "title"
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: qsTr("Delete %1?").arg(panel.deleteTarget ? panel.deleteTarget.name : "")
+                }
+            }
+
+            Txt {
+                Layout.fillWidth: true
+                role: "bodySmall"
+                muted: true
+                wrapMode: Text.WordWrap
+                text: qsTr("This will permanently remove '%1' from this instance.").arg(panel.deleteTarget ? panel.deleteTarget.filename : "")
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    variant: "tonal"
+                    text: qsTr("Cancel")
+                    onClicked: deleteItemDialog.close()
+                }
+
+                Rectangle {
+                    height: 36
+                    implicitWidth: delBtnRow.implicitWidth + 24
+                    radius: Theme.fluent ? 4 : height / 2
+                    color: delBtnHov.containsMouse ? Qt.darker(Theme.error, 1.1) : Theme.error
+
+                    RowLayout {
+                        id: delBtnRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Icon { path: Icons.trash; width: 14; height: 14; color: "#ffffff" }
+                        Txt { role: "label"; font.bold: true; text: qsTr("Delete"); color: "#ffffff" }
+                    }
+
+                    MouseArea {
+                        id: delBtnHov
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (panel.deleteTarget) {
+                                AppController.deleteInstanceContent(panel.instanceId, panel.deleteTarget.subfolder, panel.deleteTarget.filename)
+                            }
+                            deleteItemDialog.close()
+                            panel.reload()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

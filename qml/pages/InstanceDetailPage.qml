@@ -4,12 +4,13 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import app.nectar
 
-// Dedicated Modrinth-style Instance Detail Page
+// Dedicated Instance Detail Page
 Item {
     id: detailPage
     property string instanceId: ""
     signal backRequested()
     signal editIconRequested(var instanceData)
+    signal browseContentRequested()
 
     readonly property var currentInstance: {
         try {
@@ -24,20 +25,8 @@ Item {
     }
 
     property int currentTab: 0 // 0: Content, 1: Files, 2: Screenshots, 3: Worlds, 4: Logs, 5: Settings
-    property var installedMods: []
     property var screenshots: []
     property var worlds: []
-    property string logContent: ""
-    property string modSearchQuery: ""
-
-    function reloadMods() {
-        if (!detailPage.instanceId) return
-        try {
-            installedMods = JSON.parse(AppController.getInstanceMods(detailPage.instanceId))
-        } catch(e) {
-            installedMods = []
-        }
-    }
 
     function reloadScreenshots() {
         if (!detailPage.instanceId) return
@@ -57,17 +46,10 @@ Item {
         }
     }
 
-    function reloadLogs() {
-        if (!detailPage.instanceId) return
-        logContent = AppController.getInstanceLog(detailPage.instanceId)
-    }
-
     onInstanceIdChanged: {
         if (instanceId.length > 0) {
-            reloadMods()
             reloadScreenshots()
             reloadWorlds()
-            reloadLogs()
         }
     }
 
@@ -82,6 +64,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
+            visible: !(detailPage.currentTab === 4 && logTerminal.expanded)
 
             Rectangle {
                 width: backRow.implicitWidth + 20
@@ -143,6 +126,7 @@ Item {
             color: Theme.surfaceContainer
             border.width: 1
             border.color: Theme.outlineVariant
+            visible: !(detailPage.currentTab === 4 && logTerminal.expanded)
 
             RowLayout {
                 id: headerRow
@@ -249,6 +233,7 @@ Item {
                         onClicked: {
                             if (currentInstance) {
                                 AppController.launchInstance(currentInstance.id)
+                                logTerminal.reloadAll()
                             }
                         }
                     }
@@ -354,11 +339,12 @@ Item {
         }
 
         // ========================================================
-        // TAB BAR (Modrinth-style)
+        // TAB BAR
         // ========================================================
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            visible: !(detailPage.currentTab === 4 && logTerminal.expanded)
 
             Repeater {
                 model: [
@@ -366,7 +352,7 @@ Item {
                     { id: 1, label: qsTr("Files"), icon: Icons.folder },
                     { id: 2, label: qsTr("Screenshots"), icon: Icons.photos },
                     { id: 3, label: qsTr("Worlds"), icon: Icons.compass },
-                    { id: 4, label: qsTr("Logs"), icon: Icons.messages },
+                    { id: 4, label: qsTr("Logs"), icon: Icons.terminal },
                     { id: 5, label: qsTr("Settings"), icon: Icons.settings }
                 ]
 
@@ -407,11 +393,11 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             detailPage.currentTab = modelData.id
-                            if (modelData.id === 0) reloadMods()
-                            if (modelData.id === 1) {}
+                            if (modelData.id === 0) contentPanel.reload()
+                            if (modelData.id === 1) fileBrowser.reload()
                             if (modelData.id === 2) reloadScreenshots()
                             if (modelData.id === 3) reloadWorlds()
-                            if (modelData.id === 4) reloadLogs()
+                            if (modelData.id === 4) logTerminal.reloadAll()
                         }
                     }
                 }
@@ -429,270 +415,20 @@ Item {
             currentIndex: detailPage.currentTab
 
             // ----------------------------------------------------
-            // TAB 0: CONTENT (MODS)
+            // TAB 0: UNIFIED CONTENT CONTROL PANEL
             // ----------------------------------------------------
-            ColumnLayout {
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        height: 38
-                        radius: Theme.radiusSm
-                        color: Theme.surfaceContainerHighest
-                        border.width: 1
-                        border.color: Theme.outlineVariant
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
-
-                            Icon { path: Icons.search; width: 14; height: 14; color: Theme.surfaceContentVariant }
-
-                            TextInput {
-                                id: modSearch
-                                Layout.fillWidth: true
-                                font.pixelSize: 13
-                                color: Theme.surfaceContent
-                                selectByMouse: true
-                                verticalAlignment: TextInput.AlignVCenter
-                                onTextChanged: detailPage.modSearchQuery = text
-
-                                Text {
-                                    anchors.fill: parent
-                                    text: qsTr("Filter installed mods...")
-                                    color: Theme.surfaceContentVariant
-                                    opacity: 0.6
-                                    font: parent.font
-                                    verticalAlignment: Text.AlignVCenter
-                                    visible: !parent.text && !parent.activeFocus
-                                }
-                            }
-                        }
-                    }
-
-                    Button {
-                        variant: "tonal"
-                        iconPath: Icons.folder
-                        text: qsTr("Open Mods Folder")
-                        onClicked: {
-                            if (currentInstance) AppController.openInstanceSubfolder(currentInstance.id, "mods")
-                        }
-                    }
-                }
-
-                // Mods List
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: Theme.radiusMd
-                    color: Theme.surfaceContainer
-                    border.width: 1
-                    border.color: Theme.outlineVariant
-                    clip: true
-
-                    ScrollView {
-                        anchors.fill: parent
-                        anchors.margins: 10
-
-                        ListView {
-                            id: modsList
-                            model: {
-                                var q = detailPage.modSearchQuery.trim().toLowerCase()
-                                if (q.length === 0) return detailPage.installedMods
-                                return detailPage.installedMods.filter(function(m) {
-                                    return m.name.toLowerCase().indexOf(q) !== -1 || m.filename.toLowerCase().indexOf(q) !== -1
-                                })
-                            }
-                            spacing: 6
-
-                            delegate: Rectangle {
-                                width: modsList.width
-                                height: 48
-                                radius: Theme.radiusSm
-                                color: modRowHov.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 14
-                                    anchors.rightMargin: 14
-                                    spacing: 12
-
-                                    Icon {
-                                        path: Icons.cube
-                                        width: 18; height: 18
-                                        color: modelData.enabled ? Theme.primary : Theme.surfaceContentVariant
-                                    }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-
-                                        Txt {
-                                            role: "body"
-                                            font.bold: true
-                                            text: modelData.name
-                                            elide: Text.ElideRight
-                                        }
-
-                                        Txt {
-                                            role: "caption"
-                                            muted: true
-                                            text: modelData.filename + (modelData.size_bytes ? (" • " + Math.round(modelData.size_bytes / 1024) + " KB") : "")
-                                        }
-                                    }
-
-                                    Toggle {
-                                        checked: modelData.enabled
-                                        onToggled: {
-                                            AppController.toggleInstanceMod(detailPage.instanceId, modelData.filename)
-                                            detailPage.reloadMods()
-                                        }
-                                    }
-                                }
-
-                                HoverHandler { id: modRowHov }
-                            }
-
-                            // Empty state
-                            Item {
-                                anchors.centerIn: parent
-                                width: parent.width
-                                visible: modsList.count === 0
-                                height: 180
-
-                                ColumnLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 10
-
-                                    Icon {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        path: Icons.deck
-                                        width: 40; height: 40
-                                        color: Theme.surfaceContentVariant
-                                    }
-
-                                    Txt {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        role: "title"
-                                        text: qsTr("No mods found")
-                                    }
-
-                                    Txt {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        role: "bodySmall"
-                                        muted: true
-                                        text: qsTr("Drop .jar mod files into the mods folder to use them here.")
-                                    }
-
-                                    Button {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        variant: "tonal"
-                                        iconPath: Icons.folder
-                                        text: qsTr("Open Mods Folder")
-                                        onClicked: {
-                                            if (currentInstance) AppController.openInstanceSubfolder(currentInstance.id, "mods")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            InstanceContentPanel {
+                id: contentPanel
+                instanceId: detailPage.instanceId
+                onBrowseRequested: detailPage.browseContentRequested()
             }
 
             // ----------------------------------------------------
-            // TAB 1: FILES & DIRECTORIES
+            // TAB 1: IN-APP FILE BROWSER
             // ----------------------------------------------------
-            ScrollView {
-                clip: true
-
-                ColumnLayout {
-                    width: parent.width
-                    spacing: 12
-
-                    Txt {
-                        role: "label"
-                        text: qsTr("Quick Access Folders")
-                        color: Theme.surfaceContentVariant
-                    }
-
-                    Repeater {
-                        model: [
-                            { name: qsTr("Resource Packs"), sub: "resourcepacks", desc: qsTr("Textures, sounds, and UI models"), icon: Icons.photos },
-                            { name: qsTr("Shader Packs"), sub: "shaderpacks", desc: qsTr("OptiFine and Iris shader packs"), icon: Icons.star },
-                            { name: qsTr("Mods Folder"), sub: "mods", desc: qsTr("Fabric, Forge, or NeoForge mod files"), icon: Icons.deck },
-                            { name: qsTr("Screenshots"), sub: "screenshots", desc: qsTr("In-game captured screenshots"), icon: Icons.photos },
-                            { name: qsTr("Saves (Worlds)"), sub: "saves", desc: qsTr("Singleplayer game worlds and save data"), icon: Icons.compass },
-                            { name: qsTr("Configs"), sub: "config", desc: qsTr("Mod configurations and options"), icon: Icons.settings },
-                            { name: qsTr("Logs"), sub: "logs", desc: qsTr("Game launcher output and crash reports"), icon: Icons.messages }
-                        ]
-
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 56
-                            radius: Theme.radiusMd
-                            color: fileRowHov.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainer
-                            border.width: 1
-                            border.color: Theme.outlineVariant
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 16
-                                anchors.rightMargin: 16
-                                spacing: 14
-
-                                Rectangle {
-                                    width: 36; height: 36
-                                    radius: Theme.radiusSm
-                                    color: Theme.surfaceContainerHigh
-
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        path: modelData.icon
-                                        width: 18; height: 18
-                                        color: Theme.primary
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Txt {
-                                        role: "body"
-                                        font.bold: true
-                                        text: modelData.name
-                                    }
-
-                                    Txt {
-                                        role: "caption"
-                                        muted: true
-                                        text: modelData.desc
-                                    }
-                                }
-
-                                Button {
-                                    variant: "tonal"
-                                    iconPath: Icons.folder
-                                    text: qsTr("Open")
-                                    onClicked: {
-                                        if (currentInstance) AppController.openInstanceSubfolder(currentInstance.id, modelData.sub)
-                                    }
-                                }
-                            }
-
-                            HoverHandler { id: fileRowHov }
-                        }
-                    }
-                }
+            InstanceFileBrowser {
+                id: fileBrowser
+                instanceId: detailPage.instanceId
             }
 
             // ----------------------------------------------------
@@ -950,72 +686,16 @@ Item {
             }
 
             // ----------------------------------------------------
-            // TAB 4: LOGS
+            // TAB 4: LIVE LOG TERMINAL
             // ----------------------------------------------------
-            ColumnLayout {
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-
-                    Txt {
-                        role: "label"
-                        text: qsTr("Game Output & Crash Logs")
-                        color: Theme.surfaceContentVariant
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Button {
-                        variant: "tonal"
-                        iconPath: Icons.refresh
-                        text: qsTr("Refresh")
-                        onClicked: detailPage.reloadLogs()
-                    }
-
-                    Button {
-                        variant: "tonal"
-                        iconPath: Icons.copy
-                        text: qsTr("Copy Logs")
-                        onClicked: {
-                            AppController.copyToClipboard(detailPage.logContent)
-                            AppController.toast(qsTr("Logs copied to clipboard"))
-                        }
-                    }
-
-                    Button {
-                        variant: "tonal"
-                        iconPath: Icons.folder
-                        text: qsTr("Open Logs Folder")
-                        onClicked: {
-                            if (currentInstance) AppController.openInstanceSubfolder(currentInstance.id, "logs")
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: Theme.radiusMd
-                    color: Theme.dark ? "#101012" : "#F4F4F5"
-                    border.width: 1
-                    border.color: Theme.outlineVariant
-                    clip: true
-
-                    ScrollView {
-                        anchors.fill: parent
-                        anchors.margins: 14
-
-                        TextArea {
-                            readOnly: true
-                            text: detailPage.logContent
-                            font.family: "Monospace"
-                            font.pixelSize: 12
-                            color: Theme.surfaceContent
-                            selectByMouse: true
-                            wrapMode: TextEdit.WrapAnywhere
-                        }
+            InstanceLogTerminal {
+                id: logTerminal
+                instanceId: detailPage.instanceId
+                instanceName: (currentInstance && currentInstance.name) ? currentInstance.name : ""
+                onLaunchRequested: {
+                    if (currentInstance) {
+                        AppController.launchInstance(currentInstance.id)
+                        logTerminal.reloadAll()
                     }
                 }
             }

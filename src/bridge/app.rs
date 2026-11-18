@@ -250,6 +250,84 @@ pub mod qobject {
         fn toggle_instance_mod(self: Pin<&mut AppController>, id: &QString, filename: &QString) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "getInstanceContent"]
+        fn get_instance_content(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "toggleInstanceContent"]
+        fn toggle_instance_content(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            subfolder: &QString,
+            filename: &QString,
+        ) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "deleteInstanceContent"]
+        fn delete_instance_content(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            subfolder: &QString,
+            filename: &QString,
+        ) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceFiles"]
+        fn get_instance_files(self: Pin<&mut AppController>, id: &QString, rel_path: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "createInstanceFolder"]
+        fn create_instance_folder(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            rel_path: &QString,
+            folder_name: &QString,
+        ) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "createInstanceFile"]
+        fn create_instance_file(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            rel_path: &QString,
+            file_name: &QString,
+        ) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "renameInstanceFile"]
+        fn rename_instance_file(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            rel_path: &QString,
+            new_name: &QString,
+        ) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "deleteInstanceFile"]
+        fn delete_instance_file(self: Pin<&mut AppController>, id: &QString, rel_path: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "readInstanceTextFile"]
+        fn read_instance_text_file(self: Pin<&mut AppController>, id: &QString, rel_path: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "writeInstanceTextFile"]
+        fn write_instance_text_file(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            rel_path: &QString,
+            content: &QString,
+        ) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "openInstancePath"]
+        fn open_instance_path(self: Pin<&mut AppController>, id: &QString, rel_path: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceFileAbsPath"]
+        fn get_instance_file_abs_path(self: Pin<&mut AppController>, id: &QString, rel_path: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "getInstanceScreenshots"]
         fn get_instance_screenshots(self: Pin<&mut AppController>, id: &QString) -> QString;
 
@@ -260,6 +338,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getInstanceLog"]
         fn get_instance_log(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceLogsList"]
+        fn get_instance_logs_list(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceLogFileContent"]
+        fn get_instance_log_file_content(self: Pin<&mut AppController>, id: &QString, filename: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "clearInstanceLiveLog"]
+        fn clear_instance_live_log(self: Pin<&mut AppController>, id: &QString);
 
         #[qinvokable]
         #[cxx_name = "updateInstanceSettings"]
@@ -902,6 +992,31 @@ impl qobject::AppController {
         self.as_mut().select_instance(id);
         let instance_svc = crate::instance::global_instance_service();
         let runtime = crate::auth::runtime();
+        let now = chrono::Local::now().format("%H:%M:%S");
+        if let Some(inst) = runtime.block_on(instance_svc.get_instance(&id_str)) {
+            let loader_label = match inst.loader_version.as_deref() {
+                Some(v) if !v.is_empty() => format!("{} {}", inst.loader.display_name(), v),
+                _ => inst.loader.display_name().to_string(),
+            };
+            let ram = inst.ram_mb.unwrap_or(4096);
+            runtime.block_on(async {
+                instance_svc.append_live_log(
+                    &id_str,
+                    format!("[{now}] [Nectar/INFO]: Preparing launch for instance '{}' (Minecraft {} • {})", inst.name, inst.mc_version, loader_label),
+                ).await;
+                instance_svc.append_live_log(
+                    &id_str,
+                    format!("[{now}] [Nectar/INFO]: Allocated memory: {} MB • Game dir: {}", ram, inst.game_dir.as_deref().unwrap_or("default")),
+                ).await;
+                if let Some(ref java) = inst.java_path {
+                    instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Custom Java runtime: {java}")).await;
+                }
+                instance_svc.append_live_log(
+                    &id_str,
+                    format!("[{now}] [Nectar/WARN]: JVM game runner not yet attached — waiting for runtime pipeline."),
+                ).await;
+            });
+        }
         let _ = runtime.block_on(instance_svc.mark_played(&id_str));
         self.as_mut().refresh_instances();
         self.as_mut().launch_game();
@@ -953,6 +1068,207 @@ impl qobject::AppController {
         runtime.block_on(instance_svc.toggle_mod(&id_str, &file_str)).unwrap_or(false)
     }
 
+    pub fn get_instance_content(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let items = runtime.block_on(instance_svc.list_content(&id_str));
+        let json = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
+        QString::from(json.as_str())
+    }
+
+    pub fn toggle_instance_content(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        subfolder: &QString,
+        filename: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let sub_str = subfolder.to_string();
+        let file_str = filename.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.toggle_content(&id_str, &sub_str, &file_str)) {
+            Ok(now_enabled) => now_enabled,
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn delete_instance_content(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        subfolder: &QString,
+        filename: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let sub_str = subfolder.to_string();
+        let file_str = filename.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.delete_content(&id_str, &sub_str, &file_str)) {
+            Ok(()) => true,
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn get_instance_files(self: Pin<&mut Self>, id: &QString, rel_path: &QString) -> QString {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let files = runtime.block_on(instance_svc.list_instance_files(&id_str, &path_str));
+        let json = serde_json::to_string(&files).unwrap_or_else(|_| "[]".into());
+        QString::from(json.as_str())
+    }
+
+    pub fn create_instance_folder(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        rel_path: &QString,
+        folder_name: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let name_str = folder_name.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.create_instance_dir(&id_str, &path_str, &name_str)) {
+            Ok(()) => true,
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn create_instance_file(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        rel_path: &QString,
+        file_name: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let name_str = file_name.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.create_instance_file(&id_str, &path_str, &name_str)) {
+            Ok(()) => true,
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn rename_instance_file(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        rel_path: &QString,
+        new_name: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let name_str = new_name.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.rename_instance_path(&id_str, &path_str, &name_str)) {
+            Ok(()) => true,
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn delete_instance_file(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        rel_path: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.delete_instance_path(&id_str, &path_str)) {
+            Ok(()) => true,
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn read_instance_text_file(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        rel_path: &QString,
+    ) -> QString {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.read_instance_text_file(&id_str, &path_str)) {
+            Ok(text) => QString::from(text.as_str()),
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                QString::from("")
+            }
+        }
+    }
+
+    pub fn write_instance_text_file(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        rel_path: &QString,
+        content: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let content_str = content.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.write_instance_text_file(&id_str, &path_str, &content_str)) {
+            Ok(()) => {
+                self.as_mut().toast(QString::from("File saved"));
+                true
+            }
+            Err(e) => {
+                self.as_mut().toast(QString::from(e.as_str()));
+                false
+            }
+        }
+    }
+
+    pub fn open_instance_path(self: Pin<&mut Self>, id: &QString, rel_path: &QString) {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        if let Ok(target) = runtime.block_on(instance_svc.resolve_instance_path(&id_str, &path_str)) {
+            let _ = std::process::Command::new("xdg-open")
+                .arg(target.to_string_lossy().to_string())
+                .spawn();
+        }
+    }
+
+    pub fn get_instance_file_abs_path(self: Pin<&mut Self>, id: &QString, rel_path: &QString) -> QString {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.resolve_instance_path(&id_str, &path_str)) {
+            Ok(target) => QString::from(target.to_string_lossy().as_ref()),
+            Err(_) => QString::from(""),
+        }
+    }
+
     pub fn get_instance_screenshots(self: Pin<&mut Self>, id: &QString) -> QString {
         let id_str = id.to_string();
         let instance_svc = crate::instance::global_instance_service();
@@ -977,6 +1293,35 @@ impl qobject::AppController {
         let runtime = crate::auth::runtime();
         let log = runtime.block_on(instance_svc.read_latest_log(&id_str));
         QString::from(log.as_str())
+    }
+
+    pub fn get_instance_logs_list(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let list = runtime.block_on(instance_svc.list_instance_logs(&id_str));
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[\"Live Log\"]".into());
+        QString::from(json.as_str())
+    }
+
+    pub fn get_instance_log_file_content(
+        self: Pin<&mut Self>,
+        id: &QString,
+        filename: &QString,
+    ) -> QString {
+        let id_str = id.to_string();
+        let file_str = filename.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let content = runtime.block_on(instance_svc.read_instance_log_file(&id_str, &file_str));
+        QString::from(content.as_str())
+    }
+
+    pub fn clear_instance_live_log(self: Pin<&mut Self>, id: &QString) {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        runtime.block_on(instance_svc.clear_live_log(&id_str));
     }
 
     pub fn update_instance_settings(

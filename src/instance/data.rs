@@ -146,3 +146,32 @@ pub struct WorldInfo {
     pub name: String,
     pub last_played_str: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FileEntry {
+    pub name: String,
+    pub rel_path: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub item_count: usize,
+    pub created_ts: i64,
+    pub modified_ts: i64,
+    pub created_at: String,
+    pub modified_at: String,
+    pub extension: String,
+    pub is_editable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContentItem {
+    pub name: String,
+    pub filename: String,
+    pub content_type: String, // "mod", "resourcepack", "shaderpack", "datapack"
+    pub subfolder: String,    // "mods", "resourcepacks", "shaderpacks", "datapacks"
+    pub version: String,
+    pub author: String,
+    pub icon_path: String,
+    pub enabled: bool,
+    pub size_bytes: u64,
+    pub modified_ts: i64,
+}

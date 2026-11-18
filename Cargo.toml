@@ -32,6 +32,7 @@ base64 = "0.22"
 url = "2.5"
 tokio-util = "0.7"
 image = { version = "0.25", default-features = false, features = ["png"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [build-dependencies]
 cc = "1"
