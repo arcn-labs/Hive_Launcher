@@ -848,6 +848,10 @@ impl InstanceService {
                         &icon_cache_dir,
                     );
 
+                    if !extracted.valid {
+                        continue;
+                    }
+
                     items.push(ContentItem {
                         name: extracted.name,
                         filename,
@@ -915,6 +919,89 @@ impl InstanceService {
         let rel = format!("{subfolder}/{clean_file}");
         self.delete_instance_path(id, &rel).await
     }
+
+    /// Lightweight directory fingerprint across `mods/`, `resourcepacks/`, `shaderpacks/`, and `datapacks/`.
+    /// Returns a deterministic hash of entry names, sizes, and modification timestamps without opening any archives.
+    pub async fn content_fingerprint(&self, id: &str) -> String {
+        use sha2::{Digest, Sha256};
+
+        let Ok(mc_dir) = self.resolve_instance_path(id, "").await else {
+            return String::new();
+        };
+
+        let mut records: Vec<String> = Vec::new();
+        for subfolder in ["mods", "resourcepacks", "shaderpacks", "datapacks"] {
+            let dir = mc_dir.join(subfolder);
+            if !dir.is_dir() {
+                continue;
+            }
+            if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+                while let Ok(Some(entry)) = entries.next_entry().await {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name.starts_with('.') {
+                        continue;
+                    }
+                    let Ok(meta) = entry.metadata().await else {
+                        continue;
+                    };
+                    let size = if meta.is_dir() { 0 } else { meta.len() };
+                    let mtime_ms = meta
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis())
+                        .unwrap_or(0);
+                    records.push(format!("{subfolder}/{name}:{}:{size}:{mtime_ms}", meta.is_dir() as u8));
+                }
+            }
+        }
+        records.sort_unstable();
+
+        let mut hasher = Sha256::new();
+        for rec in &records {
+            hasher.update(rec.as_bytes());
+            hasher.update(b"\n");
+        }
+        format!("{:x}", hasher.finalize())
+    }
+
+    /// Lightweight directory fingerprint for a single directory inside `<instance>/minecraft/<rel_path>`.
+    pub async fn files_fingerprint(&self, id: &str, rel_path: &str) -> String {
+        use sha2::{Digest, Sha256};
+
+        let Ok(dir) = self.resolve_instance_path(id, rel_path).await else {
+            return String::new();
+        };
+        if !dir.is_dir() {
+            return String::new();
+        }
+
+        let mut records: Vec<String> = Vec::new();
+        if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let Ok(meta) = entry.metadata().await else {
+                    continue;
+                };
+                let size = if meta.is_dir() { 0 } else { meta.len() };
+                let mtime_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                records.push(format!("{name}:{}:{size}:{mtime_ms}", meta.is_dir() as u8));
+            }
+        }
+        records.sort_unstable();
+
+        let mut hasher = Sha256::new();
+        for rec in &records {
+            hasher.update(rec.as_bytes());
+            hasher.update(b"\n");
+        }
+        format!("{:x}", hasher.finalize())
+    }
 }
 
 fn clean_content_display_name(filename: &str) -> String {
@@ -933,10 +1020,42 @@ fn clean_content_display_name(filename: &str) -> String {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct ExtractedContentMeta {
+    valid: bool,
     name: String,
     version: String,
     author: String,
     icon_path: String,
+}
+
+fn is_valid_unpacked_folder(path: &std::path::Path, content_type: &str) -> bool {
+    match content_type {
+        "resourcepack" => path.join("pack.mcmeta").is_file(),
+        "datapack" => path.join("pack.mcmeta").is_file() && path.join("data").is_dir(),
+        "shaderpack" => {
+            let shaders_dir = path.join("shaders");
+            if !shaders_dir.is_dir() {
+                return false;
+            }
+            if shaders_dir.join("shaders.properties").is_file() {
+                return true;
+            }
+            if let Ok(entries) = std::fs::read_dir(&shaders_dir) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                    if name.ends_with(".fsh")
+                        || name.ends_with(".vsh")
+                        || name.ends_with(".gsh")
+                        || name.ends_with(".csh")
+                        || name.ends_with(".glsl")
+                    {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        _ => false,
+    }
 }
 
 fn extract_or_load_content_meta(
@@ -950,8 +1069,17 @@ fn extract_or_load_content_meta(
 ) -> ExtractedContentMeta {
     use sha2::{Digest, Sha256};
 
-    // Unpacked folder packs: check pack.png / icon.png directly on disk
+    // Unpacked folder packs: strictly validate Minecraft pack structure so random folders never appear
     if is_dir {
+        if !is_valid_unpacked_folder(path, content_type) {
+            return ExtractedContentMeta {
+                valid: false,
+                name: String::new(),
+                version: String::new(),
+                author: String::new(),
+                icon_path: String::new(),
+            };
+        }
         let mut icon_path = String::new();
         for candidate in ["pack.png", "icon.png", "logo.png"] {
             let p = path.join(candidate);
@@ -961,6 +1089,7 @@ fn extract_or_load_content_meta(
             }
         }
         return ExtractedContentMeta {
+            valid: true,
             name: fallback_name.to_string(),
             version: String::new(),
             author: String::new(),
@@ -968,8 +1097,9 @@ fn extract_or_load_content_meta(
         };
     }
 
-    // Build stable cache key (ignoring .disabled suffix so toggling preserves cache)
+    // Build stable cache key (v2 includes strict Minecraft format validation; ignores .disabled)
     let mut hasher = Sha256::new();
+    hasher.update(b"v2:");
     hasher.update(content_type.as_bytes());
     hasher.update(b":");
     hasher.update(fallback_name.as_bytes());
@@ -984,7 +1114,7 @@ fn extract_or_load_content_meta(
 
     if let Ok(cached_str) = std::fs::read_to_string(&meta_cache_path) {
         if let Ok(cached) = serde_json::from_str::<ExtractedContentMeta>(&cached_str) {
-            if cached.icon_path.is_empty() || std::path::Path::new(&cached.icon_path).exists() {
+            if !cached.valid || cached.icon_path.is_empty() || std::path::Path::new(&cached.icon_path).exists() {
                 return cached;
             }
         }
@@ -1006,6 +1136,7 @@ fn extract_zip_content_meta(
     use std::io::Read;
 
     let mut result = ExtractedContentMeta {
+        valid: false,
         name: fallback_name.to_string(),
         version: String::new(),
         author: String::new(),
@@ -1016,6 +1147,7 @@ fn extract_zip_content_meta(
         return result;
     };
     let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        // Not a valid ZIP/JAR archive (e.g. fake file, image, or corrupt)
         return result;
     };
 
@@ -1024,6 +1156,7 @@ fn extract_zip_content_meta(
     if content_type == "mod" {
         // 1. Fabric: fabric.mod.json
         if let Some(json_str) = read_zip_text(&mut archive, "fabric.mod.json") {
+            result.valid = true;
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json_str) {
                 if let Some(n) = v.get("name").and_then(|x| x.as_str()).filter(|s| !s.trim().is_empty()) {
                     result.name = n.trim().to_string();
@@ -1050,7 +1183,6 @@ fn extract_zip_content_meta(
                     if let Some(p) = icon_val.as_str() {
                         icon_candidates.push(p.to_string());
                     } else if let Some(map) = icon_val.as_object() {
-                        // Pick largest icon size from map (e.g. {"64": "...", "128": "..."})
                         let mut sized: Vec<(u32, String)> = map
                             .iter()
                             .filter_map(|(k, val)| {
@@ -1067,6 +1199,7 @@ fn extract_zip_content_meta(
         }
         // 2. Quilt: quilt.mod.json
         else if let Some(json_str) = read_zip_text(&mut archive, "quilt.mod.json") {
+            result.valid = true;
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json_str) {
                 let ql = v.get("quilt_loader");
                 if let Some(ver) = ql.and_then(|q| q.get("version")).and_then(|x| x.as_str()) {
@@ -1100,6 +1233,7 @@ fn extract_zip_content_meta(
         else if let Some(toml_str) = read_zip_text(&mut archive, "META-INF/neoforge.mods.toml")
             .or_else(|| read_zip_text(&mut archive, "META-INF/mods.toml"))
         {
+            result.valid = true;
             if let Some(n) = parse_toml_string_field(&toml_str, "displayName") {
                 result.name = n;
             }
@@ -1115,9 +1249,85 @@ fn extract_zip_content_meta(
                 icon_candidates.push(logo);
             }
         }
+        // 4. Legacy Forge / LiteLoader / Coremods (mcmod.info, litemod.json, or META-INF/MANIFEST.MF)
+        else if archive.by_name("mcmod.info").is_ok()
+            || archive.by_name("litemod.json").is_ok()
+            || archive.by_name("META-INF/MANIFEST.MF").is_ok()
+        {
+            result.valid = true;
+        }
+    } else {
+        // Validate Minecraft pack structure inside .zip archives
+        let mut has_pack_mcmeta = false;
+        let mut has_data_dir = false;
+        let mut has_shader_files = false;
+        let mut pack_prefix: Option<String> = None;
+
+        for i in 0..archive.len() {
+            if let Ok(entry) = archive.by_index(i) {
+                let raw_name = entry.name();
+                let lower = raw_name.to_ascii_lowercase();
+                let parts: Vec<&str> = lower.split('/').filter(|p| !p.is_empty()).collect();
+
+                // Match `pack.mcmeta` at root or 1 level deep (`PackName/pack.mcmeta`)
+                if parts.len() == 1 && parts[0] == "pack.mcmeta" {
+                    has_pack_mcmeta = true;
+                    pack_prefix = Some(String::new());
+                } else if parts.len() == 2 && parts[1] == "pack.mcmeta" {
+                    has_pack_mcmeta = true;
+                    if pack_prefix.is_none() {
+                        if let Some(orig_root) = raw_name.split('/').next() {
+                            pack_prefix = Some(format!("{orig_root}/"));
+                        }
+                    }
+                }
+
+                // Match `data/...` at root or 1 level deep
+                if (parts.len() >= 2 && parts[0] == "data")
+                    || (parts.len() >= 3 && parts[1] == "data")
+                {
+                    has_data_dir = true;
+                }
+
+                // Match `shaders/*.fsh|*.vsh|*.gsh|*.csh|*.glsl|shaders.properties` at root or 1 level deep
+                let in_shaders = (parts.len() >= 2 && parts[0] == "shaders")
+                    || (parts.len() >= 3 && parts[1] == "shaders");
+                if in_shaders {
+                    if let Some(last) = parts.last() {
+                        if *last == "shaders.properties"
+                            || last.ends_with(".fsh")
+                            || last.ends_with(".vsh")
+                            || last.ends_with(".gsh")
+                            || last.ends_with(".csh")
+                            || last.ends_with(".glsl")
+                        {
+                            has_shader_files = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        result.valid = match content_type {
+            "resourcepack" => has_pack_mcmeta,
+            "datapack" => has_pack_mcmeta && has_data_dir,
+            "shaderpack" => has_shader_files,
+            _ => false,
+        };
+
+        if let Some(prefix) = pack_prefix {
+            if !prefix.is_empty() {
+                icon_candidates.push(format!("{prefix}pack.png"));
+                icon_candidates.push(format!("{prefix}icon.png"));
+            }
+        }
     }
 
-    // Standard fallback icon candidates for packs & mods
+    if !result.valid {
+        return result;
+    }
+
+    // Standard fallback icon candidates for validated packs & mods
     for fallback in ["pack.png", "icon.png", "logo.png"] {
         icon_candidates.push(fallback.to_string());
     }

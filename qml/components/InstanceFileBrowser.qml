@@ -66,17 +66,42 @@ Item {
         return list
     }
 
+    property string lastFilesFingerprint: ""
+
     function reload() {
         if (!browser.instanceId) {
             entries = []
+            lastFilesFingerprint = ""
             return
         }
         try {
+            lastFilesFingerprint = AppController.getInstanceFilesFingerprint(browser.instanceId, browser.currentSubPath)
             entries = JSON.parse(AppController.getInstanceFiles(browser.instanceId, browser.currentSubPath))
         } catch(e) {
             entries = []
         }
         clearSelection()
+    }
+
+    function checkHotReload() {
+        if (!browser.instanceId || !browser.visible || browser.activeViewMode !== "list") return
+        var fp = AppController.getInstanceFilesFingerprint(browser.instanceId, browser.currentSubPath)
+        if (fp !== browser.lastFilesFingerprint) {
+            browser.reload()
+        }
+    }
+
+    onVisibleChanged: {
+        if (visible && instanceId.length > 0 && activeViewMode === "list") {
+            checkHotReload()
+        }
+    }
+
+    Timer {
+        interval: 650
+        repeat: true
+        running: browser.visible && browser.instanceId.length > 0 && browser.activeViewMode === "list"
+        onTriggered: browser.checkHotReload()
     }
 
     function resetToRoot() {
@@ -198,8 +223,8 @@ Item {
         if (!entry) return Icons.file
         if (entry.is_dir) {
             var n = (entry.name || "").toLowerCase()
-            if (n === "mods") return Icons.deck
-            if (n === "resourcepacks") return Icons.photo
+            if (n === "mods") return Icons.modBlocks
+            if (n === "resourcepacks") return Icons.brush
             if (n === "shaderpacks") return Icons.sparkle
             if (n === "saves") return Icons.compass
             if (n === "screenshots") return Icons.camera
@@ -782,7 +807,7 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: function(mouse) {
                                     if (mouse.button === Qt.RightButton) {
-                                        rowMenuPopup.open()
+                                        fileContextMenu.showAt(rowArea, mouse.x, mouse.y, modelData)
                                     } else {
                                         browser.openEntry(modelData)
                                     }
@@ -890,7 +915,7 @@ Item {
                                     elide: Text.ElideRight
                                 }
 
-                                // Row Actions Button (...)
+                                // Row Actions Button (...) -> opens right below the 3-dot button
                                 Item {
                                     Layout.preferredWidth: 40
                                     Layout.fillHeight: true
@@ -901,126 +926,12 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         iconPath: Icons.more
                                         label: qsTr("Actions")
-                                        onClicked: rowMenuPopup.open()
-                                    }
-
-                                    Popup {
-                                        id: rowMenuPopup
-                                        y: rowMoreBtn.y + rowMoreBtn.height + 2
-                                        x: parent.width - width
-                                        width: 195
-                                        padding: 6
-                                        background: Rectangle {
-                                            radius: Theme.radiusSm
-                                            color: Theme.surfaceContainerHighest
-                                            border.width: 1
-                                            border.color: Theme.outlineVariant
-                                        }
-
-                                        contentItem: ColumnLayout {
-                                            spacing: 2
-
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                                color: act1Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                    Icon {
-                                                        path: modelData.is_dir ? Icons.folder : (modelData.is_editable ? Icons.edit : Icons.openExternal)
-                                                        width: 14; height: 14; color: Theme.primary
-                                                    }
-                                                    Txt {
-                                                        role: "bodySmall"
-                                                        text: modelData.is_dir ? qsTr("Open Folder") : (modelData.is_editable ? qsTr("Edit File") : qsTr("Open"))
-                                                    }
-                                                }
-                                                MouseArea {
-                                                    id: act1Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        rowMenuPopup.close()
-                                                        browser.openEntry(modelData)
-                                                    }
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                                color: act2Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                    Icon { path: Icons.edit; width: 14; height: 14; color: Theme.surfaceContentVariant }
-                                                    Txt { role: "bodySmall"; text: qsTr("Rename") }
-                                                }
-                                                MouseArea {
-                                                    id: act2Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        rowMenuPopup.close()
-                                                        browser.actionTarget = modelData
-                                                        renameInput.text = modelData.name || ""
-                                                        renameDialog.open()
-                                                        renameInput.forceActiveFocus()
-                                                        renameInput.selectAll()
-                                                    }
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                                color: act3Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                    Icon { path: Icons.copy; width: 14; height: 14; color: Theme.surfaceContentVariant }
-                                                    Txt { role: "bodySmall"; text: qsTr("Copy Path") }
-                                                }
-                                                MouseArea {
-                                                    id: act3Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        rowMenuPopup.close()
-                                                        var absPath = AppController.getInstanceFileAbsPath(browser.instanceId, modelData.rel_path)
-                                                        AppController.copyToClipboard(absPath.length > 0 ? absPath : modelData.rel_path)
-                                                        AppController.toast(qsTr("Path copied to clipboard"))
-                                                    }
-                                                }
-                                            }
-
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                                color: act4Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                    Icon { path: Icons.openExternal; width: 14; height: 14; color: Theme.surfaceContentVariant }
-                                                    Txt { role: "bodySmall"; text: qsTr("Open Externally") }
-                                                }
-                                                MouseArea {
-                                                    id: act4Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        rowMenuPopup.close()
-                                                        AppController.openInstancePath(browser.instanceId, modelData.rel_path)
-                                                    }
-                                                }
-                                            }
-
-                                            Divider { Layout.fillWidth: true }
-
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                                color: act5Hov.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
-                                                RowLayout {
-                                                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                    Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
-                                                    Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
-                                                }
-                                                MouseArea {
-                                                    id: act5Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        rowMenuPopup.close()
-                                                        browser.bulkDeleteMode = false
-                                                        browser.actionTarget = modelData
-                                                        deleteConfirmDialog.open()
-                                                    }
-                                                }
-                                            }
-                                        }
+                                        onClicked: fileContextMenu.showAt(
+                                            rowMoreBtn,
+                                            rowMoreBtn.width - fileContextMenu.width,
+                                            rowMoreBtn.height + 4,
+                                            modelData
+                                        )
                                     }
                                 }
                             }
@@ -1312,6 +1223,171 @@ Item {
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                         cache: false
+                    }
+                }
+            }
+        }
+    }
+
+    // ========================================================
+    // CONTEXT MENU: FILE / FOLDER ROW (Cursor on right-click, button on 3-dot)
+    // ========================================================
+    Popup {
+        id: fileContextMenu
+        parent: browser
+        property var targetEntry: null
+        width: 200
+        padding: 6
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        function showAt(sourceItem, localX, localY, entryData) {
+            targetEntry = entryData
+            var pt = sourceItem.mapToItem(browser, localX, localY)
+            var menuH = implicitHeight > 0 ? implicitHeight : 190
+            var clampedX = Math.max(8, Math.min(pt.x, browser.width - width - 8))
+            var clampedY = pt.y + menuH > browser.height - 8
+                ? Math.max(8, pt.y - menuH)
+                : Math.max(8, pt.y)
+            x = Math.round(clampedX)
+            y = Math.round(clampedY)
+            open()
+        }
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+            }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.InCubic }
+        }
+
+        background: Rectangle {
+            radius: Theme.radiusSm
+            color: Theme.surfaceContainerHighest
+            border.width: 1
+            border.color: Theme.outlineVariant
+        }
+
+        contentItem: Column {
+            spacing: 2
+            width: fileContextMenu.width - 12
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: fm1Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon {
+                        path: (fileContextMenu.targetEntry && fileContextMenu.targetEntry.is_dir)
+                            ? Icons.folder
+                            : ((fileContextMenu.targetEntry && fileContextMenu.targetEntry.is_editable) ? Icons.edit : Icons.openExternal)
+                        width: 14; height: 14; color: Theme.primary
+                    }
+                    Txt {
+                        role: "bodySmall"
+                        text: (fileContextMenu.targetEntry && fileContextMenu.targetEntry.is_dir)
+                            ? qsTr("Open Folder")
+                            : ((fileContextMenu.targetEntry && fileContextMenu.targetEntry.is_editable) ? qsTr("Edit File") : qsTr("Open"))
+                    }
+                }
+                MouseArea {
+                    id: fm1Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = fileContextMenu.targetEntry
+                        fileContextMenu.close()
+                        if (item) browser.openEntry(item)
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: fm2Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.edit; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                    Txt { role: "bodySmall"; text: qsTr("Rename") }
+                }
+                MouseArea {
+                    id: fm2Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = fileContextMenu.targetEntry
+                        fileContextMenu.close()
+                        if (item) {
+                            browser.actionTarget = item
+                            renameInput.text = item.name || ""
+                            renameDialog.open()
+                            renameInput.forceActiveFocus()
+                            renameInput.selectAll()
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: fm3Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.copy; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                    Txt { role: "bodySmall"; text: qsTr("Copy Path") }
+                }
+                MouseArea {
+                    id: fm3Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = fileContextMenu.targetEntry
+                        fileContextMenu.close()
+                        if (item) {
+                            var absPath = AppController.getInstanceFileAbsPath(browser.instanceId, item.rel_path)
+                            AppController.copyToClipboard(absPath.length > 0 ? absPath : item.rel_path)
+                            AppController.toast(qsTr("Path copied to clipboard"))
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: fm4Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.openExternal; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                    Txt { role: "bodySmall"; text: qsTr("Open Externally") }
+                }
+                MouseArea {
+                    id: fm4Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = fileContextMenu.targetEntry
+                        fileContextMenu.close()
+                        if (item) AppController.openInstancePath(browser.instanceId, item.rel_path)
+                    }
+                }
+            }
+
+            Divider { width: parent.width }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: fm5Hov.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
+                    Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
+                }
+                MouseArea {
+                    id: fm5Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = fileContextMenu.targetEntry
+                        fileContextMenu.close()
+                        if (item) {
+                            browser.bulkDeleteMode = false
+                            browser.actionTarget = item
+                            deleteConfirmDialog.open()
+                        }
                     }
                 }
             }

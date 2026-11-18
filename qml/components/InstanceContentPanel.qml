@@ -105,8 +105,8 @@ Item {
     }
 
     function iconForType(t) {
-        if (t === "mod") return Icons.cube
-        if (t === "resourcepack") return Icons.photo
+        if (t === "mod") return Icons.modBlocks
+        if (t === "resourcepack") return Icons.brush
         if (t === "shaderpack") return Icons.sparkle
         if (t === "datapack") return Icons.fileCode
         return Icons.deck
@@ -138,15 +138,39 @@ Item {
         return (i === 0 ? val.toFixed(0) : val.toFixed(1)) + " " + units[i]
     }
 
+    property string lastFingerprint: ""
+
     function reload() {
         if (!panel.instanceId) {
             allItems = []
+            lastFingerprint = ""
             return
         }
+        var prevY = contentList.contentY
         try {
+            lastFingerprint = AppController.getInstanceContentFingerprint(panel.instanceId)
             allItems = JSON.parse(AppController.getInstanceContent(panel.instanceId))
         } catch(e) {
             allItems = []
+        }
+        if (prevY > 0) {
+            Qt.callLater(function() {
+                contentList.contentY = Math.min(prevY, Math.max(0, contentList.contentHeight - contentList.height))
+            })
+        }
+    }
+
+    function checkHotReload() {
+        if (!panel.instanceId || !panel.visible) return
+        var fp = AppController.getInstanceContentFingerprint(panel.instanceId)
+        if (fp !== panel.lastFingerprint) {
+            panel.reload()
+        }
+    }
+
+    onVisibleChanged: {
+        if (visible && instanceId.length > 0) {
+            checkHotReload()
         }
     }
 
@@ -155,7 +179,16 @@ Item {
         statusFilter = "all"
         searchQuery = ""
         contentSearchInput.text = ""
+        lastFingerprint = ""
         reload()
+    }
+
+    // Automatic zero-flicker hot-reload watcher (runs only while this tab is visible)
+    Timer {
+        interval: 650
+        repeat: true
+        running: panel.visible && panel.instanceId.length > 0
+        onTriggered: panel.checkHotReload()
     }
 
     // Hover close timers for smooth hover-to-open dropdowns
@@ -324,7 +357,7 @@ Item {
                 Popup {
                     id: categoryPopup
                     y: parent.height + 2
-                    x: parent.width - width
+                    x: Math.round((parent.width - width) / 2)
                     width: 224
                     padding: 6
                     modal: false
@@ -368,8 +401,8 @@ Item {
                             Repeater {
                                 model: [
                                     { id: "all",          label: qsTr("All Content"),    icon: Icons.deck },
-                                    { id: "mod",          label: qsTr("Mods"),           icon: Icons.cube },
-                                    { id: "resourcepack", label: qsTr("Resource Packs"), icon: Icons.photo },
+                                    { id: "mod",          label: qsTr("Mods"),           icon: Icons.modBlocks },
+                                    { id: "resourcepack", label: qsTr("Resource Packs"), icon: Icons.brush },
                                     { id: "shaderpack",   label: qsTr("Shaders"),        icon: Icons.sparkle },
                                     { id: "datapack",     label: qsTr("Data Packs"),     icon: Icons.fileCode }
                                 ]
@@ -498,7 +531,7 @@ Item {
                 Popup {
                     id: sortPopup
                     y: parent.height + 2
-                    x: parent.width - width
+                    x: Math.round((parent.width - width) / 2)
                     width: 180
                     padding: 6
                     modal: false
@@ -631,8 +664,8 @@ Item {
 
                         Repeater {
                             model: [
-                                { sub: "mods",          label: qsTr("Open Mods Folder"),    icon: Icons.cube },
-                                { sub: "resourcepacks", label: qsTr("Open Resource Packs"), icon: Icons.photo },
+                                { sub: "mods",          label: qsTr("Open Mods Folder"),    icon: Icons.modBlocks },
+                                { sub: "resourcepacks", label: qsTr("Open Resource Packs"), icon: Icons.brush },
                                 { sub: "shaderpacks",   label: qsTr("Open Shader Packs"),   icon: Icons.sparkle },
                                 { sub: "datapacks",     label: qsTr("Open Data Packs"),     icon: Icons.fileCode }
                             ]
@@ -687,7 +720,7 @@ Item {
                 // Top Status Strip (curved top corners matching parent radius)
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 46
+                    height: 38
                     topLeftRadius: Math.max(0, Theme.radiusMd - 1)
                     topRightRadius: Math.max(0, Theme.radiusMd - 1)
                     bottomLeftRadius: 0
@@ -698,7 +731,7 @@ Item {
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 14
-                        anchors.rightMargin: 12
+                        anchors.rightMargin: 10
                         spacing: 10
 
                         Txt {
@@ -711,7 +744,7 @@ Item {
 
                         // Native Nectar Segmented Control (System/Light/Dark sliding pill style)
                         Segmented {
-                            implicitHeight: 32
+                            implicitHeight: 28
                             trackColor: Theme.surfaceContainer
                             value: panel.statusFilter
                             options: [
@@ -748,219 +781,188 @@ Item {
                         policy: ScrollBar.AsNeeded
                     }
 
-                    delegate: Rectangle {
-                        id: contentRow
-                        readonly property bool hasLogo: !!(modelData.icon_path && modelData.icon_path.length > 0)
-                        x: 12
-                        width: contentList.width - 24
+                    delegate: Item {
+                        width: contentList.width
                         height: 62
-                        radius: Theme.radiusSm
-                        color: rowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
-                        border.width: 1
-                        border.color: rowHov.hovered ? Theme.outline : Theme.outlineVariant
-                        opacity: modelData.enabled ? 1.0 : 0.68
 
-                        Behavior on color { ColorAnimation { duration: 100 } }
-                        Behavior on border.color { ColorAnimation { duration: 100 } }
-
-                        RowLayout {
+                        Rectangle {
+                            id: contentRow
+                            readonly property bool hasLogo: !!(modelData.icon_path && modelData.icon_path.length > 0)
                             anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            spacing: 12
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 14
+                            radius: Theme.radiusSm
+                            color: rowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: rowHov.hovered ? Theme.outline : Theme.outlineVariant
+                            opacity: modelData.enabled ? 1.0 : 0.68
 
-                            // Real Mod/Pack Logo OR Category Icon Fallback
-                            Item {
-                                width: 40; height: 40
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                            Behavior on border.color { ColorAnimation { duration: 100 } }
 
-                                RoundedImage {
-                                    anchors.fill: parent
-                                    visible: contentRow.hasLogo
-                                    radius: Theme.radiusSm
-                                    source: contentRow.hasLogo ? ("file://" + modelData.icon_path) : ""
-                                    cache: false
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    visible: contentRow.hasLogo
-                                    radius: Theme.radiusSm
-                                    color: "transparent"
-                                    border.width: 1
-                                    border.color: Theme.outlineVariant
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    visible: !contentRow.hasLogo
-                                    radius: Theme.radiusSm
-                                    color: modelData.enabled ? Theme.primaryContainer : Theme.surfaceContainer
-
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        path: panel.iconForType(modelData.content_type)
-                                        width: 18; height: 18
-                                        color: modelData.enabled ? Theme.primaryContainerContent : Theme.surfaceContentVariant
-                                    }
+                            // Right-click anywhere on row -> open context menu at mouse position
+                            MouseArea {
+                                id: rowRightClick
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                onClicked: function(mouse) {
+                                    contentContextMenu.showAt(rowRightClick, mouse.x, mouse.y, modelData)
                                 }
                             }
 
-                            // Name + Category Pill + Version + Author/Filename/Size
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 12
 
-                                RowLayout {
+                                // Real Mod/Pack Logo OR Category Icon Fallback
+                                Item {
+                                    width: 40; height: 40
+
+                                    RoundedImage {
+                                        anchors.fill: parent
+                                        visible: contentRow.hasLogo
+                                        radius: Theme.radiusSm
+                                        source: contentRow.hasLogo ? ("file://" + modelData.icon_path) : ""
+                                        cache: false
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: contentRow.hasLogo
+                                        radius: Theme.radiusSm
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: Theme.outlineVariant
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: !contentRow.hasLogo
+                                        radius: Theme.radiusSm
+                                        color: modelData.enabled ? Theme.primaryContainer : Theme.surfaceContainer
+
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            path: panel.iconForType(modelData.content_type)
+                                            width: 18; height: 18
+                                            color: modelData.enabled ? Theme.primaryContainerContent : Theme.surfaceContentVariant
+                                        }
+                                    }
+                                }
+
+                                // Zone 1: Project / Item Name & Author (clean, no clutter)
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 8
+                                    Layout.preferredWidth: 260
+                                    Layout.minimumWidth: 150
+                                    spacing: 3
 
                                     Txt {
+                                        Layout.fillWidth: true
                                         role: "body"
                                         font.bold: true
                                         text: modelData.name || ""
                                         elide: Text.ElideRight
-                                        Layout.maximumWidth: parent.width - typeTag.implicitWidth - (verTxt.visible ? verTxt.implicitWidth + 16 : 0) - 16
                                     }
 
-                                    Rectangle {
-                                        id: typeTag
-                                        height: 20
-                                        implicitWidth: typeTagTxt.implicitWidth + 12
-                                        radius: Theme.fluent ? 4 : height / 2
-                                        color: Theme.surfaceContainer
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "caption"
+                                        muted: true
+                                        elide: Text.ElideRight
+                                        text: (modelData.author && modelData.author.length > 0)
+                                            ? qsTr("by %1").arg(modelData.author)
+                                            : panel.formatBytes(modelData.size_bytes)
+                                    }
+                                }
+
+                                // Zone 2: Version & Filename / Size (balanced middle column)
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 300
+                                    Layout.minimumWidth: 160
+                                    spacing: 3
+
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "bodySmall"
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                        text: (modelData.version && modelData.version.length > 0)
+                                            ? ("v" + modelData.version)
+                                            : panel.formatBytes(modelData.size_bytes)
+                                    }
+
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "caption"
+                                        muted: true
+                                        elide: Text.ElideMiddle
+                                        text: (modelData.filename || "")
+                                            + ((modelData.version && modelData.version.length > 0)
+                                                ? (" • " + panel.formatBytes(modelData.size_bytes))
+                                                : "")
+                                    }
+                                }
+
+                                // Zone 3: Category Tag Pill (placed cleanly beside Toggle)
+                                Rectangle {
+                                    id: typeTag
+                                    height: 24
+                                    implicitWidth: typeTagRow.implicitWidth + 16
+                                    radius: Theme.fluent ? 4 : height / 2
+                                    color: Theme.surfaceContainer
+                                    border.width: 1
+                                    border.color: Theme.outlineVariant
+
+                                    RowLayout {
+                                        id: typeTagRow
+                                        anchors.centerIn: parent
+                                        spacing: 5
+
+                                        Icon {
+                                            path: panel.iconForType(modelData.content_type)
+                                            width: 12; height: 12
+                                            color: Theme.primary
+                                        }
 
                                         Txt {
-                                            id: typeTagTxt
-                                            anchors.centerIn: parent
                                             role: "caption"
+                                            font.bold: true
                                             text: panel.labelForType(modelData.content_type)
                                             color: Theme.surfaceContentVariant
                                         }
                                     }
+                                }
 
-                                    Txt {
-                                        id: verTxt
-                                        visible: !!(modelData.version && modelData.version.length > 0)
-                                        role: "caption"
-                                        muted: true
-                                        text: modelData.version ? ("v" + modelData.version) : ""
-                                        elide: Text.ElideRight
+                                // Nectar Native Toggle Switch
+                                Toggle {
+                                    checked: !!modelData.enabled
+                                    label: qsTr("Toggle %1").arg(modelData.name || "")
+                                    onToggled: {
+                                        AppController.toggleInstanceContent(panel.instanceId, modelData.subfolder, modelData.filename)
+                                        panel.reload()
                                     }
-
-                                    Item { Layout.fillWidth: true }
                                 }
 
-                                Txt {
-                                    Layout.fillWidth: true
-                                    role: "caption"
-                                    muted: true
-                                    elide: Text.ElideMiddle
-                                    text: (modelData.author && modelData.author.length > 0 ? (qsTr("by %1").arg(modelData.author) + " • ") : "")
-                                        + (modelData.filename || "")
-                                        + " • " + panel.formatBytes(modelData.size_bytes)
-                                }
-                            }
-
-                            // Nectar Native Toggle Switch
-                            Toggle {
-                                checked: !!modelData.enabled
-                                label: qsTr("Toggle %1").arg(modelData.name || "")
-                                onToggled: {
-                                    AppController.toggleInstanceContent(panel.instanceId, modelData.subfolder, modelData.filename)
-                                    panel.reload()
-                                }
-                            }
-
-                            // Row Actions Menu (...)
-                            Item {
-                                width: itemMenuBtn.implicitWidth
-                                height: itemMenuBtn.implicitHeight
-
+                                // Row Actions Menu (...) -> opens right below the 3-dot button
                                 IconButton {
                                     id: itemMenuBtn
                                     iconPath: Icons.more
                                     label: qsTr("Item Options")
-                                    onClicked: itemMenuPopup.open()
-                                }
-
-                                Popup {
-                                    id: itemMenuPopup
-                                    y: parent.height + 4
-                                    x: parent.width - width
-                                    width: 190
-                                    padding: 6
-                                    background: Rectangle {
-                                        radius: Theme.radiusSm
-                                        color: Theme.surfaceContainerHighest
-                                        border.width: 1
-                                        border.color: Theme.outlineVariant
-                                    }
-
-                                    contentItem: ColumnLayout {
-                                        spacing: 2
-
-                                        Rectangle {
-                                            Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                            color: im1Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                Icon { path: Icons.folder; width: 14; height: 14; color: Theme.surfaceContentVariant }
-                                                Txt { role: "bodySmall"; text: qsTr("Open Folder") }
-                                            }
-                                            MouseArea {
-                                                id: im1Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    itemMenuPopup.close()
-                                                    AppController.openInstanceSubfolder(panel.instanceId, modelData.subfolder)
-                                                }
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                            color: im2Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                Icon { path: Icons.copy; width: 14; height: 14; color: Theme.surfaceContentVariant }
-                                                Txt { role: "bodySmall"; text: qsTr("Copy Filename") }
-                                            }
-                                            MouseArea {
-                                                id: im2Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    itemMenuPopup.close()
-                                                    AppController.copyToClipboard(modelData.filename || "")
-                                                    AppController.toast(qsTr("Filename copied"))
-                                                }
-                                            }
-                                        }
-
-                                        Divider { Layout.fillWidth: true }
-
-                                        Rectangle {
-                                            Layout.fillWidth: true; height: 32; radius: Theme.radiusSm
-                                            color: im3Hov.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
-                                            RowLayout {
-                                                anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
-                                                Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
-                                                Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
-                                            }
-                                            MouseArea {
-                                                id: im3Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    itemMenuPopup.close()
-                                                    panel.deleteTarget = modelData
-                                                    deleteItemDialog.open()
-                                                }
-                                            }
-                                        }
-                                    }
+                                    onClicked: contentContextMenu.showAt(
+                                        itemMenuBtn,
+                                        itemMenuBtn.width - contentContextMenu.width,
+                                        itemMenuBtn.height + 4,
+                                        modelData
+                                    )
                                 }
                             }
-                        }
 
-                        HoverHandler { id: rowHov }
+                            HoverHandler { id: rowHov }
+                        }
                     }
 
                     // Empty State
@@ -1058,6 +1060,144 @@ Item {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ========================================================
+    // CONTEXT MENU: CONTENT ROW (Cursor on right-click, button on 3-dot)
+    // ========================================================
+    Popup {
+        id: contentContextMenu
+        parent: panel
+        property var targetItem: null
+        width: 196
+        padding: 6
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        function showAt(sourceItem, localX, localY, itemData) {
+            targetItem = itemData
+            var pt = sourceItem.mapToItem(panel, localX, localY)
+            var menuH = implicitHeight > 0 ? implicitHeight : 160
+            var clampedX = Math.max(8, Math.min(pt.x, panel.width - width - 8))
+            var clampedY = pt.y + menuH > panel.height - 8
+                ? Math.max(8, pt.y - menuH)
+                : Math.max(8, pt.y)
+            x = Math.round(clampedX)
+            y = Math.round(clampedY)
+            open()
+        }
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 120; easing.type: Easing.OutCubic }
+            }
+        }
+        exit: Transition {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 90; easing.type: Easing.InCubic }
+        }
+
+        background: Rectangle {
+            radius: Theme.radiusSm
+            color: Theme.surfaceContainerHighest
+            border.width: 1
+            border.color: Theme.outlineVariant
+        }
+
+        contentItem: Column {
+            spacing: 2
+            width: contentContextMenu.width - 12
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: cm0Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon {
+                        path: (contentContextMenu.targetItem && contentContextMenu.targetItem.enabled) ? Icons.close : Icons.check
+                        width: 14; height: 14; color: Theme.primary
+                    }
+                    Txt {
+                        role: "bodySmall"
+                        text: (contentContextMenu.targetItem && contentContextMenu.targetItem.enabled) ? qsTr("Disable") : qsTr("Enable")
+                    }
+                }
+                MouseArea {
+                    id: cm0Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = contentContextMenu.targetItem
+                        contentContextMenu.close()
+                        if (item) {
+                            AppController.toggleInstanceContent(panel.instanceId, item.subfolder, item.filename)
+                            panel.reload()
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: cm1Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.folder; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                    Txt { role: "bodySmall"; text: qsTr("Open Folder") }
+                }
+                MouseArea {
+                    id: cm1Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = contentContextMenu.targetItem
+                        contentContextMenu.close()
+                        if (item) AppController.openInstanceSubfolder(panel.instanceId, item.subfolder)
+                    }
+                }
+            }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: cm2Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.copy; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                    Txt { role: "bodySmall"; text: qsTr("Copy Filename") }
+                }
+                MouseArea {
+                    id: cm2Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = contentContextMenu.targetItem
+                        contentContextMenu.close()
+                        if (item) {
+                            AppController.copyToClipboard(item.filename || "")
+                            AppController.toast(qsTr("Filename copied"))
+                        }
+                    }
+                }
+            }
+
+            Divider { width: parent.width }
+
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.radiusSm
+                color: cm3Hov.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
+                    Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
+                }
+                MouseArea {
+                    id: cm3Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var item = contentContextMenu.targetItem
+                        contentContextMenu.close()
+                        if (item) {
+                            panel.deleteTarget = item
+                            deleteItemDialog.open()
                         }
                     }
                 }

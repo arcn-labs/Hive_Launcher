@@ -254,6 +254,10 @@ pub mod qobject {
         fn get_instance_content(self: Pin<&mut AppController>, id: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "getInstanceContentFingerprint"]
+        fn get_instance_content_fingerprint(self: Pin<&mut AppController>, id: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "toggleInstanceContent"]
         fn toggle_instance_content(
             self: Pin<&mut AppController>,
@@ -274,6 +278,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getInstanceFiles"]
         fn get_instance_files(self: Pin<&mut AppController>, id: &QString, rel_path: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getInstanceFilesFingerprint"]
+        fn get_instance_files_fingerprint(self: Pin<&mut AppController>, id: &QString, rel_path: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "createInstanceFolder"]
@@ -1077,6 +1085,14 @@ impl qobject::AppController {
         QString::from(json.as_str())
     }
 
+    pub fn get_instance_content_fingerprint(self: Pin<&mut Self>, id: &QString) -> QString {
+        let id_str = id.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let fp = runtime.block_on(instance_svc.content_fingerprint(&id_str));
+        QString::from(fp.as_str())
+    }
+
     pub fn toggle_instance_content(
         mut self: Pin<&mut Self>,
         id: &QString,
@@ -1125,6 +1141,15 @@ impl qobject::AppController {
         let files = runtime.block_on(instance_svc.list_instance_files(&id_str, &path_str));
         let json = serde_json::to_string(&files).unwrap_or_else(|_| "[]".into());
         QString::from(json.as_str())
+    }
+
+    pub fn get_instance_files_fingerprint(self: Pin<&mut Self>, id: &QString, rel_path: &QString) -> QString {
+        let id_str = id.to_string();
+        let path_str = rel_path.to_string();
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        let fp = runtime.block_on(instance_svc.files_fingerprint(&id_str, &path_str));
+        QString::from(fp.as_str())
     }
 
     pub fn create_instance_folder(
