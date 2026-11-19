@@ -25,16 +25,10 @@ Item {
     }
 
     property int currentTab: 0 // 0: Content, 1: Files, 2: Screenshots, 3: Worlds, 4: Logs, 5: Settings
-    property var screenshots: []
     property var worlds: []
 
     function reloadScreenshots() {
-        if (!detailPage.instanceId) return
-        try {
-            screenshots = JSON.parse(AppController.getInstanceScreenshots(detailPage.instanceId))
-        } catch(e) {
-            screenshots = []
-        }
+        if (screenshotsPanel) screenshotsPanel.reload()
     }
 
     function reloadWorlds() {
@@ -433,123 +427,9 @@ Item {
             // ----------------------------------------------------
             // TAB 2: SCREENSHOTS
             // ----------------------------------------------------
-            ColumnLayout {
-                spacing: 12
-
-                RowLayout {
-                    Layout.fillWidth: true
-
-                    Txt {
-                        role: "label"
-                        text: qsTr("Screenshots (%1)").arg(detailPage.screenshots.length)
-                        color: Theme.surfaceContentVariant
-                    }
-
-                    Item { Layout.fillWidth: true }
-
-                    Button {
-                        variant: "tonal"
-                        iconPath: Icons.folder
-                        text: qsTr("Open Screenshots Folder")
-                        onClicked: {
-                            if (currentInstance) AppController.openInstanceSubfolder(currentInstance.id, "screenshots")
-                        }
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: Theme.radiusMd
-                    color: Theme.surfaceContainer
-                    border.width: 1
-                    border.color: Theme.outlineVariant
-                    clip: true
-
-                    ScrollView {
-                        anchors.fill: parent
-                        anchors.margins: 14
-
-                        GridView {
-                            id: scGrid
-                            cellWidth: 220
-                            cellHeight: 160
-                            model: detailPage.screenshots
-
-                            delegate: Rectangle {
-                                width: 200
-                                height: 145
-                                radius: Theme.radiusSm
-                                color: Theme.surfaceContainerHigh
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-                                clip: true
-
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    spacing: 0
-
-                                    Image {
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        source: modelData.path ? ("file://" + modelData.path) : ""
-                                        fillMode: Image.PreserveAspectCrop
-                                        smooth: true
-                                    }
-
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        height: 28
-                                        color: Theme.surfaceContainerHighest
-
-                                        Txt {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 8
-                                            anchors.rightMargin: 8
-                                            verticalAlignment: Text.AlignVCenter
-                                            role: "caption"
-                                            text: modelData.filename || ""
-                                            elide: Text.ElideMiddle
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Empty state
-                            Item {
-                                anchors.centerIn: parent
-                                width: parent.width
-                                visible: scGrid.count === 0
-                                height: 180
-
-                                ColumnLayout {
-                                    anchors.centerIn: parent
-                                    spacing: 10
-
-                                    Icon {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        path: Icons.photos
-                                        width: 40; height: 40
-                                        color: Theme.surfaceContentVariant
-                                    }
-
-                                    Txt {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        role: "title"
-                                        text: qsTr("No screenshots yet")
-                                    }
-
-                                    Txt {
-                                        Layout.alignment: Qt.AlignHCenter
-                                        role: "bodySmall"
-                                        muted: true
-                                        text: qsTr("Press F2 in-game to capture screenshots and they will appear here.")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            InstanceScreenshotsPanel {
+                id: screenshotsPanel
+                instanceId: detailPage.instanceId
             }
 
             // ----------------------------------------------------

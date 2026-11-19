@@ -51,6 +51,9 @@ bool start_external_drag(rust::Str file_path, rust::Str text_fallback);
 // Copies text to system clipboard on Qt GUI thread
 bool copy_text_to_clipboard(rust::Str text);
 
+// Copies an image file to system clipboard as image data, PNG mime, and local file URL
+bool copy_image_file_to_clipboard(rust::Str file_path);
+
 // Installs the NectarLink and Qt translations for `language` (a locale name
 // such as "zh_CN", or "" for the system's), replacing those installed before.
 // `dir` is the folder holding the executable, where windeployqt and the

@@ -38,6 +38,7 @@ const QML: &[&str] = &[
     "qml/components/InstanceContextMenu.qml",
     "qml/components/InstanceFileBrowser.qml",
     "qml/components/InstanceLogTerminal.qml",
+    "qml/components/InstanceScreenshotsPanel.qml",
     "qml/components/ListRow.qml",
     "qml/components/LockChip.qml",
     "qml/components/NavItem.qml",

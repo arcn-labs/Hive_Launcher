@@ -196,6 +196,10 @@ pub mod qobject {
         fn copy_to_clipboard(self: Pin<&mut AppController>, text: &QString);
 
         #[qinvokable]
+        #[cxx_name = "copyImageToClipboard"]
+        fn copy_image_to_clipboard(self: Pin<&mut AppController>, file_path: &QString) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "refreshInstances"]
         fn refresh_instances(self: Pin<&mut AppController>);
 
@@ -833,6 +837,11 @@ impl qobject::AppController {
     pub fn copy_to_clipboard(self: Pin<&mut Self>, text: &QString) {
         let s = text.to_string();
         crate::bridge::native::ffi::copy_text_to_clipboard(&s);
+    }
+
+    pub fn copy_image_to_clipboard(self: Pin<&mut Self>, file_path: &QString) -> bool {
+        let p = file_path.to_string();
+        crate::bridge::native::ffi::copy_image_file_to_clipboard(&p)
     }
 
     pub fn refresh_instances(mut self: Pin<&mut Self>) {

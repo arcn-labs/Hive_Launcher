@@ -1341,6 +1341,33 @@ bool copy_text_to_clipboard(rust::Str text)
     });
 }
 
+bool copy_image_file_to_clipboard(rust::Str file_path)
+{
+    const QString qpath = QString::fromUtf8(file_path.data(), static_cast<qsizetype>(file_path.size()));
+    bool ok = false;
+    if (runOnQtMainThreadSync([&]() {
+            QClipboard *cb = QGuiApplication::clipboard();
+            if (!cb)
+                return;
+            QImage img(qpath);
+            if (img.isNull())
+                return;
+            auto *mime = new QMimeData();
+            mime->setImageData(img);
+            QByteArray pngBytes;
+            QBuffer buffer(&pngBytes);
+            buffer.open(QIODevice::WriteOnly);
+            img.save(&buffer, "PNG");
+            mime->setData(QStringLiteral("image/png"), pngBytes);
+            mime->setUrls({QUrl::fromLocalFile(qpath)});
+            cb->setMimeData(mime, QClipboard::Clipboard);
+            ok = true;
+        })) {
+        return ok;
+    }
+    return false;
+}
+
 bool linux_clipboard_write_image_png(rust::Slice<const uint8_t> png)
 {
 #ifdef __linux__

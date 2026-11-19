@@ -20,6 +20,9 @@ Item {
     property string statusFilter: "all"   // "all", "enabled", "disabled"
     property string sortKey: "name_asc"   // "name_asc", "name_desc", "enabled", "type", "size"
     property var deleteTarget: null
+    property bool bulkDeleteMode: false
+    property var selectedMap: ({})
+    property int selectedCount: 0
     property int visibleEnabledCount: 0
     property var categoryCounts: ({ all: 0, mod: 0, resourcepack: 0, shaderpack: 0, datapack: 0 })
 
@@ -221,6 +224,92 @@ Item {
                 break
             }
         }
+        if (panel.selectedMap[itemKey]) {
+            var nmap = Object.assign({}, panel.selectedMap)
+            delete nmap[itemKey]
+            panel.selectedMap = nmap
+            panel.selectedCount = Object.keys(nmap).length
+        }
+    }
+
+    function toggleSelect(itemKey) {
+        var next = Object.assign({}, panel.selectedMap)
+        if (next[itemKey]) {
+            delete next[itemKey]
+        } else {
+            next[itemKey] = true
+        }
+        panel.selectedMap = next
+        panel.selectedCount = Object.keys(next).length
+    }
+
+    function clearSelection() {
+        panel.selectedMap = ({})
+        panel.selectedCount = 0
+    }
+
+    function selectAllVisible() {
+        var next = {}
+        for (var i = 0; i < visibleModel.count; i++) {
+            next[visibleModel.get(i).item_key] = true
+        }
+        panel.selectedMap = next
+        panel.selectedCount = Object.keys(next).length
+    }
+
+    function toggleSelectAll() {
+        if (visibleModel.count > 0 && panel.selectedCount >= visibleModel.count) {
+            clearSelection()
+        } else {
+            selectAllVisible()
+        }
+    }
+
+    function bulkEnableSelected() {
+        var keys = Object.keys(panel.selectedMap)
+        for (var i = 0; i < keys.length; i++) {
+            var key = keys[i]
+            for (var j = 0; j < panel.allItems.length; j++) {
+                var it = panel.allItems[j]
+                if (computeItemKey(it.subfolder, it.filename) === key) {
+                    if (!it.enabled) {
+                        panel.toggleItem(key, it.subfolder, it.filename)
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    function bulkDisableSelected() {
+        var keys = Object.keys(panel.selectedMap)
+        for (var i = 0; i < keys.length; i++) {
+            var key = keys[i]
+            for (var j = 0; j < panel.allItems.length; j++) {
+                var it = panel.allItems[j]
+                if (computeItemKey(it.subfolder, it.filename) === key) {
+                    if (it.enabled) {
+                        panel.toggleItem(key, it.subfolder, it.filename)
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    function bulkDeleteSelected() {
+        var keys = Object.keys(panel.selectedMap)
+        for (var i = 0; i < keys.length; i++) {
+            var key = keys[i]
+            for (var j = 0; j < panel.allItems.length; j++) {
+                var it = panel.allItems[j]
+                if (computeItemKey(it.subfolder, it.filename) === key) {
+                    panel.deleteItem(key, it.subfolder, it.filename)
+                    break
+                }
+            }
+        }
+        clearSelection()
     }
 
     onSearchQueryChanged: syncVisibleModel()
@@ -843,6 +932,80 @@ Item {
         }
 
         // ========================================================
+        // BULK SELECTION ACTION BAR (when 1+ items checked, outside table container)
+        // ========================================================
+        Rectangle {
+            Layout.fillWidth: true
+            height: 34
+            radius: Theme.radiusSm
+            color: Theme.primaryContainer
+            border.width: 1
+            border.color: Theme.primary
+            visible: panel.selectedCount > 0
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 8
+
+                Txt {
+                    role: "label"
+                    font.bold: true
+                    color: Theme.primaryContainerContent
+                    text: qsTr("%1 selected").arg(panel.selectedCount)
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    size: "sm"
+                    variant: "tonal"
+                    text: (visibleModel.count > 0 && panel.selectedCount >= visibleModel.count)
+                        ? qsTr("Deselect All")
+                        : qsTr("Select All")
+                    onClicked: panel.toggleSelectAll()
+                }
+
+                Button {
+                    size: "sm"
+                    variant: "tonal"
+                    iconPath: Icons.check
+                    text: qsTr("Enable")
+                    onClicked: panel.bulkEnableSelected()
+                }
+
+                Button {
+                    size: "sm"
+                    variant: "tonal"
+                    iconPath: Icons.close
+                    text: qsTr("Disable")
+                    onClicked: panel.bulkDisableSelected()
+                }
+
+                Button {
+                    size: "sm"
+                    variant: "tonal"
+                    iconPath: Icons.trash
+                    text: qsTr("Delete")
+                    onClicked: {
+                        panel.bulkDeleteMode = true
+                        panel.deleteTarget = null
+                        deleteItemDialog.open()
+                    }
+                }
+
+                IconButton {
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    iconPath: Icons.close
+                    label: qsTr("Clear Selection")
+                    onClicked: panel.clearSelection()
+                }
+            }
+        }
+
+        // ========================================================
         // CONTENT CONTAINER CARD (Smooth curvy corners all around)
         // ========================================================
         Rectangle {
@@ -919,7 +1082,20 @@ Item {
                     spacing: 8
 
                     ScrollBar.vertical: ScrollBar {
+                        id: contentVScroll
+                        z: 10
+                        width: 8
+                        rightPadding: 2
                         policy: ScrollBar.AsNeeded
+                        minimumSize: height > 36 ? (36 / height) : 0.08
+                        contentItem: Rectangle {
+                            implicitWidth: 6
+                            implicitHeight: 36
+                            radius: 3
+                            color: contentVScroll.pressed ? Theme.primary : (contentVScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                        }
+                        background: Item {}
                     }
 
                     delegate: Item {
@@ -950,14 +1126,17 @@ Item {
 
                         Rectangle {
                             id: contentRow
+                            readonly property bool isSelected: !!panel.selectedMap[delegateRoot.item_key]
                             readonly property bool hasLogo: !!(delegateRoot.icon_path && delegateRoot.icon_path.length > 0)
                             anchors.fill: parent
                             anchors.leftMargin: 14
                             anchors.rightMargin: 14
                             radius: Theme.radiusSm
-                            color: rowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                            color: isSelected
+                                ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14)
+                                : (rowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh)
                             border.width: 1
-                            border.color: rowHov.hovered ? Theme.outline : Theme.outlineVariant
+                            border.color: isSelected ? Theme.primary : (rowHov.hovered ? Theme.outline : Theme.outlineVariant)
                             opacity: delegateRoot.is_enabled ? 1.0 : 0.68
 
                             Behavior on color { ColorAnimation { duration: 100 } }
@@ -979,6 +1158,35 @@ Item {
                                 anchors.leftMargin: 12
                                 anchors.rightMargin: 12
                                 spacing: 12
+
+                                // Checkbox for multi-selection
+                                Rectangle {
+                                    width: 18; height: 18
+                                    radius: 5
+                                    color: contentRow.isSelected ? Theme.primary : "transparent"
+                                    border.width: contentRow.isSelected ? 0 : 1.5
+                                    border.color: contentCbHov.containsMouse ? Theme.primary : Theme.outlineVariant
+
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        width: 12; height: 12
+                                        path: Icons.check
+                                        color: Theme.primaryContent
+                                        visible: contentRow.isSelected
+                                    }
+
+                                    MouseArea {
+                                        id: contentCbHov
+                                        anchors.fill: parent
+                                        anchors.margins: -6
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: function(mouse) {
+                                            mouse.accepted = true
+                                            panel.toggleSelect(delegateRoot.item_key)
+                                        }
+                                    }
+                                }
 
                                 // Real Mod/Pack Logo OR Category Icon Fallback
                                 Item {
@@ -1239,6 +1447,7 @@ Item {
         id: contentContextMenu
         parent: panel
         property var targetItem: null
+        readonly property bool isMulti: panel.selectedCount > 1 && !!targetItem && !!panel.selectedMap[targetItem.item_key]
         width: 196
         padding: 6
         modal: false
@@ -1279,18 +1488,21 @@ Item {
             spacing: 2
             width: contentContextMenu.width - 12
 
+            // Action: Enable (single or bulk)
             Rectangle {
                 width: parent.width; height: 32; radius: Theme.radiusSm
                 color: cm0Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
                     Icon {
-                        path: (contentContextMenu.targetItem && contentContextMenu.targetItem.enabled) ? Icons.close : Icons.check
+                        path: (!contentContextMenu.isMulti && contentContextMenu.targetItem && contentContextMenu.targetItem.enabled) ? Icons.close : Icons.check
                         width: 14; height: 14; color: Theme.primary
                     }
                     Txt {
                         role: "bodySmall"
-                        text: (contentContextMenu.targetItem && contentContextMenu.targetItem.enabled) ? qsTr("Disable") : qsTr("Enable")
+                        text: contentContextMenu.isMulti
+                            ? qsTr("Enable Selected (%1)").arg(panel.selectedCount)
+                            : ((contentContextMenu.targetItem && contentContextMenu.targetItem.enabled) ? qsTr("Disable") : qsTr("Enable"))
                     }
                 }
                 MouseArea {
@@ -1298,15 +1510,40 @@ Item {
                     onClicked: {
                         var item = contentContextMenu.targetItem
                         contentContextMenu.close()
-                        if (item) {
+                        if (contentContextMenu.isMulti) {
+                            panel.bulkEnableSelected()
+                        } else if (item) {
                             panel.toggleItem(item.item_key, item.subfolder, item.filename)
                         }
                     }
                 }
             }
 
+            // Action: Disable (shown when multi)
             Rectangle {
-                width: parent.width; height: 32; radius: Theme.radiusSm
+                visible: contentContextMenu.isMulti
+                width: parent.width; height: visible ? 32 : 0; radius: Theme.radiusSm
+                color: cm0bHov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                RowLayout {
+                    anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                    Icon { path: Icons.close; width: 14; height: 14; color: Theme.primary }
+                    Txt {
+                        role: "bodySmall"
+                        text: qsTr("Disable Selected (%1)").arg(panel.selectedCount)
+                    }
+                }
+                MouseArea {
+                    id: cm0bHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        contentContextMenu.close()
+                        panel.bulkDisableSelected()
+                    }
+                }
+            }
+
+            Rectangle {
+                visible: !contentContextMenu.isMulti
+                width: parent.width; height: visible ? 32 : 0; radius: Theme.radiusSm
                 color: cm1Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
@@ -1324,7 +1561,8 @@ Item {
             }
 
             Rectangle {
-                width: parent.width; height: 32; radius: Theme.radiusSm
+                visible: !contentContextMenu.isMulti
+                width: parent.width; height: visible ? 32 : 0; radius: Theme.radiusSm
                 color: cm2Hov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
@@ -1352,14 +1590,23 @@ Item {
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
                     Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
-                    Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
+                    Txt {
+                        role: "bodySmall"
+                        text: contentContextMenu.isMulti ? qsTr("Delete Selected (%1)").arg(panel.selectedCount) : qsTr("Delete")
+                        color: Theme.error
+                    }
                 }
                 MouseArea {
                     id: cm3Hov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         var item = contentContextMenu.targetItem
                         contentContextMenu.close()
-                        if (item) {
+                        if (contentContextMenu.isMulti) {
+                            panel.bulkDeleteMode = true
+                            panel.deleteTarget = null
+                            deleteItemDialog.open()
+                        } else if (item) {
+                            panel.bulkDeleteMode = false
                             panel.deleteTarget = item
                             deleteItemDialog.open()
                         }
@@ -1399,7 +1646,9 @@ Item {
                     role: "title"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: qsTr("Delete %1?").arg(panel.deleteTarget ? panel.deleteTarget.name : "")
+                    text: panel.bulkDeleteMode
+                        ? qsTr("Delete %1 item(s)?").arg(panel.selectedCount)
+                        : qsTr("Delete %1?").arg(panel.deleteTarget ? panel.deleteTarget.name : "")
                 }
             }
 
@@ -1408,7 +1657,9 @@ Item {
                 role: "bodySmall"
                 muted: true
                 wrapMode: Text.WordWrap
-                text: qsTr("This will permanently remove '%1' from this instance.").arg(panel.deleteTarget ? panel.deleteTarget.filename : "")
+                text: panel.bulkDeleteMode
+                    ? qsTr("This will permanently remove the %1 selected items from this instance.").arg(panel.selectedCount)
+                    : qsTr("This will permanently remove '%1' from this instance.").arg(panel.deleteTarget ? panel.deleteTarget.filename : "")
             }
 
             RowLayout {
@@ -1442,10 +1693,11 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            var target = panel.deleteTarget
                             deleteItemDialog.close()
-                            if (target) {
-                                panel.deleteItem(target.item_key, target.subfolder, target.filename)
+                            if (panel.bulkDeleteMode) {
+                                panel.bulkDeleteSelected()
+                            } else if (panel.deleteTarget) {
+                                panel.deleteItem(panel.deleteTarget.item_key, panel.deleteTarget.subfolder, panel.deleteTarget.filename)
                             }
                         }
                     }

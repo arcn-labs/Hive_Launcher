@@ -760,6 +760,29 @@ Item {
                         visible: terminal.filteredLines.length > 0
                         clip: true
 
+                        ScrollBar.vertical: ScrollBar {
+                            id: logVScroll
+                            parent: logScroll
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.right: parent.right
+                            anchors.rightMargin: 3
+                            anchors.topMargin: 3
+                            anchors.bottomMargin: 3
+                            z: 10
+                            width: 6
+                            policy: ScrollBar.AsNeeded
+                            minimumSize: height > 36 ? (36 / height) : 0.08
+                            contentItem: Rectangle {
+                                implicitWidth: 6
+                                implicitHeight: 36
+                                radius: 3
+                                color: logVScroll.pressed ? Theme.primary : (logVScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                            }
+                            background: Item {}
+                        }
+
                         ListView {
                             id: logListView
                             width: logScroll.availableWidth

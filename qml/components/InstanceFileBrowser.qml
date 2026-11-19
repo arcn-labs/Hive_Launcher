@@ -167,6 +167,26 @@ Item {
         }
     }
 
+    function copySelectedNames() {
+        var names = []
+        for (var k in browser.selectedMap) {
+            var parts = k.split("/")
+            names.push(parts[parts.length - 1])
+        }
+        if (names.length > 0) {
+            AppController.copyToClipboard(names.join("\n"))
+            AppController.toast(qsTr("Copied %1 filename(s)").arg(names.length))
+        }
+    }
+
+    function copySelectedPaths() {
+        var paths = Object.keys(browser.selectedMap)
+        if (paths.length > 0) {
+            AppController.copyToClipboard(paths.join("\n"))
+            AppController.toast(qsTr("Copied %1 path(s)").arg(paths.length))
+        }
+    }
+
     function isImageExt(ext) {
         var e = (ext || "").toLowerCase()
         return e === "png" || e === "jpg" || e === "jpeg" || e === "webp" || e === "bmp" || e === "gif"
@@ -561,30 +581,50 @@ Item {
         // ========================================================
         Rectangle {
             Layout.fillWidth: true
-            height: 44
+            height: 34
             radius: Theme.radiusSm
             color: Theme.primaryContainer
+            border.width: 1
+            border.color: Theme.primary
             visible: browser.activeViewMode === "list" && browser.selectedCount > 0
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 14
-                anchors.rightMargin: 10
-                spacing: 10
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 8
 
                 Txt {
                     role: "label"
                     font.bold: true
                     color: Theme.primaryContainerContent
-                    text: qsTr("%1 item(s) selected").arg(browser.selectedCount)
+                    text: qsTr("%1 selected").arg(browser.selectedCount)
                 }
 
                 Item { Layout.fillWidth: true }
 
                 Button {
+                    size: "sm"
+                    variant: "tonal"
+                    text: (browser.filteredEntries.length > 0 && browser.selectedCount >= browser.filteredEntries.length)
+                        ? qsTr("Deselect All")
+                        : qsTr("Select All")
+                    onClicked: browser.toggleSelectAll()
+                }
+
+                Button {
+                    size: "sm"
+                    variant: "tonal"
+                    iconPath: Icons.copy
+                    text: qsTr("Copy Names")
+                    onClicked: browser.copySelectedNames()
+                }
+
+                Button {
+                    size: "sm"
                     variant: "tonal"
                     iconPath: Icons.trash
-                    text: qsTr("Delete Selected")
+                    text: qsTr("Delete")
                     onClicked: {
                         browser.bulkDeleteMode = true
                         browser.actionTarget = null
@@ -593,6 +633,8 @@ Item {
                 }
 
                 IconButton {
+                    implicitWidth: 28
+                    implicitHeight: 28
                     iconPath: Icons.close
                     label: qsTr("Clear Selection")
                     onClicked: browser.clearSelection()
@@ -781,6 +823,29 @@ Item {
                     Layout.fillHeight: true
                     clip: true
 
+                    ScrollBar.vertical: ScrollBar {
+                        id: filesVScroll
+                        parent: filesScroll
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        anchors.rightMargin: 3
+                        anchors.topMargin: 3
+                        anchors.bottomMargin: 3
+                        z: 10
+                        width: 6
+                        policy: ScrollBar.AsNeeded
+                        minimumSize: height > 36 ? (36 / height) : 0.08
+                        contentItem: Rectangle {
+                            implicitWidth: 6
+                            implicitHeight: 36
+                            radius: 3
+                            color: filesVScroll.pressed ? Theme.primary : (filesVScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                        }
+                        background: Item {}
+                    }
+
                     ListView {
                         id: filesListView
                         width: filesScroll.availableWidth
@@ -790,19 +855,42 @@ Item {
                         delegate: Rectangle {
                             id: fileRow
                             readonly property bool isSelected: !!browser.selectedMap[modelData.rel_path]
+                            readonly property bool isHovered: rowHov.hovered
                             width: filesListView.width
                             height: 50
-                            color: isSelected
-                                ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.12)
-                                : (rowArea.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                            color: "transparent"
 
-                            Behavior on color { ColorAnimation { duration: 100 } }
+                            HoverHandler {
+                                id: rowHov
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            // Smooth flicker-free hover background
+                            Rectangle {
+                                id: rowHoverBg
+                                anchors.fill: parent
+                                color: Theme.surfaceContainerHighest
+                                opacity: (!fileRow.isSelected && fileRow.isHovered) ? 1.0 : 0.0
+                                Behavior on opacity {
+                                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                }
+                            }
+
+                            // Smooth selection background
+                            Rectangle {
+                                id: rowSelectedBg
+                                anchors.fill: parent
+                                color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14)
+                                opacity: fileRow.isSelected ? 1.0 : 0.0
+                                Behavior on opacity {
+                                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                                }
+                            }
 
                             // Click row to open folder / edit text / preview image
                             MouseArea {
                                 id: rowArea
                                 anchors.fill: parent
-                                hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: function(mouse) {
@@ -863,7 +951,7 @@ Item {
                                     }
                                 }
 
-                                // Name & subtle type badge
+                                // Name & subtle type badge (fixed layout width avoids jitter)
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 8
@@ -877,7 +965,9 @@ Item {
                                     }
 
                                     Rectangle {
-                                        visible: modelData.is_editable && rowArea.containsMouse
+                                        visible: modelData.is_editable
+                                        opacity: fileRow.isHovered ? 1.0 : 0.0
+                                        Behavior on opacity { NumberAnimation { duration: 120 } }
                                         height: 20
                                         implicitWidth: editBadgeTxt.implicitWidth + 12
                                         radius: 10
@@ -1036,16 +1126,21 @@ Item {
                 // Editor Header Bar
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 50
+                    height: 38
+                    topLeftRadius: Math.max(0, Theme.radiusMd - 1)
+                    topRightRadius: Math.max(0, Theme.radiusMd - 1)
+                    bottomLeftRadius: 0
+                    bottomRightRadius: 0
                     color: Theme.surfaceContainerHigh
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        spacing: 10
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
 
                         Button {
+                            size: "sm"
                             variant: "tonal"
                             iconPath: Icons.back
                             text: qsTr("Back")
@@ -1054,12 +1149,12 @@ Item {
 
                         Icon {
                             path: Icons.fileCode
-                            width: 16; height: 16
+                            width: 15; height: 15
                             color: Theme.primary
                         }
 
                         Txt {
-                            role: "body"
+                            role: "bodySmall"
                             font.bold: true
                             text: browser.activeFilePath
                             elide: Text.ElideMiddle
@@ -1069,9 +1164,9 @@ Item {
                         // Unsaved indicator pill
                         Rectangle {
                             visible: browser.editorDirty
-                            height: 22
-                            implicitWidth: dirtyTxt.implicitWidth + 14
-                            radius: 11
+                            height: 20
+                            implicitWidth: dirtyTxt.implicitWidth + 12
+                            radius: 10
                             color: Theme.primaryContainer
 
                             Txt {
@@ -1085,6 +1180,8 @@ Item {
                         }
 
                         IconButton {
+                            implicitWidth: 30
+                            implicitHeight: 30
                             iconPath: Icons.openExternal
                             label: qsTr("Open Externally")
                             tonal: true
@@ -1092,6 +1189,7 @@ Item {
                         }
 
                         Button {
+                            size: "sm"
                             variant: "fill"
                             iconPath: Icons.check
                             text: qsTr("Save")
@@ -1112,9 +1210,33 @@ Item {
 
                 // Monospace Editor Surface
                 ScrollView {
+                    id: editorScrollView
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
+
+                    ScrollBar.vertical: ScrollBar {
+                        id: editorVScroll
+                        parent: editorScrollView
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.topMargin: 4
+                        anchors.bottomMargin: 4
+                        z: 10
+                        width: 6
+                        policy: ScrollBar.AsNeeded
+                        minimumSize: height > 36 ? (36 / height) : 0.08
+                        contentItem: Rectangle {
+                            implicitWidth: 6
+                            implicitHeight: 36
+                            radius: 3
+                            color: editorVScroll.pressed ? Theme.primary : (editorVScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                        }
+                        background: Item {}
+                    }
 
                     TextArea {
                         id: fileEditorArea
@@ -1126,7 +1248,7 @@ Item {
                         selectByMouse: true
                         wrapMode: TextEdit.Wrap
                         leftPadding: 16
-                        rightPadding: 16
+                        rightPadding: 18
                         topPadding: 14
                         bottomPadding: 14
                         background: Rectangle { color: Theme.surfaceContainerLow }
@@ -1165,16 +1287,21 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 50
+                    height: 38
+                    topLeftRadius: Math.max(0, Theme.radiusMd - 1)
+                    topRightRadius: Math.max(0, Theme.radiusMd - 1)
+                    bottomLeftRadius: 0
+                    bottomRightRadius: 0
                     color: Theme.surfaceContainerHigh
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 12
-                        spacing: 10
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
 
                         Button {
+                            size: "sm"
                             variant: "tonal"
                             iconPath: Icons.back
                             text: qsTr("Back")
@@ -1183,12 +1310,12 @@ Item {
 
                         Icon {
                             path: Icons.photo
-                            width: 16; height: 16
+                            width: 15; height: 15
                             color: Theme.primary
                         }
 
                         Txt {
-                            role: "body"
+                            role: "bodySmall"
                             font.bold: true
                             text: browser.activeFilePath
                             elide: Text.ElideMiddle
@@ -1196,6 +1323,7 @@ Item {
                         }
 
                         Button {
+                            size: "sm"
                             variant: "tonal"
                             iconPath: Icons.openExternal
                             text: qsTr("Open Externally")
