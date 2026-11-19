@@ -512,6 +512,7 @@ Item {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        enabled: panel.viewerIndex < 0
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
                                 screenshotContextMenu.showAt(cardArea, mouse.x, mouse.y, modelData, index)
@@ -521,7 +522,7 @@ Item {
                         }
                     }
 
-                    // 6. Top-Left Multi-Select Checkbox (ABOVE cardArea in z-order, blocks card click)
+                    // 5. Top-Left Multi-Select Checkbox (ABOVE cardArea in z-order, blocks card click)
                     Rectangle {
                         id: cbBox
                         anchors.top: parent.top
@@ -556,6 +557,7 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             preventStealing: true
                             acceptedButtons: Qt.LeftButton
+                            enabled: panel.viewerIndex < 0
                             onClicked: function(mouse) {
                                 mouse.accepted = true
                                 panel.toggleSelect(modelData.filename)
@@ -610,6 +612,7 @@ Item {
         padding: 6
         modal: false
         dim: false
+        z: 1000
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         property var targetItem: null
@@ -636,9 +639,10 @@ Item {
             spacing: 2
             width: parent.width
 
-            // 1. View Screenshot in Lightbox
+            // 1. View Screenshot in Lightbox (visible in grid view only)
             Rectangle {
                 width: parent.width; height: 32; radius: Theme.radiusSm
+                visible: panel.viewerIndex < 0
                 color: cmViewHov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 8
@@ -674,9 +678,10 @@ Item {
                 }
             }
 
-            // 3. Select / Deselect
+            // 3. Select / Deselect (grid view only)
             Rectangle {
                 width: parent.width; height: 32; radius: Theme.radiusSm
+                visible: panel.viewerIndex < 0
                 color: cmSelHov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 8
@@ -802,10 +807,19 @@ Item {
         Keys.onRightPressed: panel.nextViewer()
         Keys.onEscapePressed: panel.closeViewer()
 
-        // Background click-catcher: clicking empty space closes the lightbox
+        // Background click-catcher: left-click closes lightbox, right-click opens context menu for current screenshot
         MouseArea {
             anchors.fill: parent
-            onClicked: panel.closeViewer()
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: function(mouse) {
+                if (mouse.button === Qt.RightButton) {
+                    if (panel.currentViewerItem) {
+                        screenshotContextMenu.showAt(viewerOverlay, mouse.x, mouse.y, panel.currentViewerItem, panel.viewerIndex)
+                    }
+                } else {
+                    panel.closeViewer()
+                }
+            }
         }
 
         // Top Floating Header Bar (follows Theme)
@@ -1014,11 +1028,12 @@ Item {
                 }
             }
 
-            // Unified viewport mouse handling: dragging pans image, double-click toggles zoom, clicking outside image closes viewer
+            // Unified viewport mouse handling: dragging pans image, double-click toggles zoom, right-click opens current item context menu
             MouseArea {
                 id: imgInteractiveArea
                 anchors.fill: parent
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: panel.zoomScale > 1.0 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
 
                 property real startMouseX: 0
@@ -1036,10 +1051,10 @@ Item {
                 }
 
                 onPositionChanged: function(mouse) {
-                    if (pressed) {
+                    if (pressed && (mouse.buttons & Qt.LeftButton)) {
                         var dx = mouse.x - startMouseX
                         var dy = mouse.y - startMouseY
-                        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+                        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
                             didDrag = true
                         }
                         if (panel.zoomScale > 1.0) {
@@ -1051,7 +1066,24 @@ Item {
                     }
                 }
 
+                onReleased: function(mouse) {
+                    if (mouse.button === Qt.LeftButton && panel.zoomScale === 1.0 && didDrag) {
+                        var totalDx = mouse.x - startMouseX
+                        if (totalDx < -60) {
+                            panel.nextViewer()
+                        } else if (totalDx > 60) {
+                            panel.prevViewer()
+                        }
+                    }
+                }
+
                 onClicked: function(mouse) {
+                    if (mouse.button === Qt.RightButton) {
+                        if (panel.currentViewerItem) {
+                            screenshotContextMenu.showAt(imgInteractiveArea, mouse.x, mouse.y, panel.currentViewerItem, panel.viewerIndex)
+                        }
+                        return
+                    }
                     if (didDrag) return
                     var cx = imageArea.width / 2 + panel.zoomX
                     var cy = imageArea.height / 2 + panel.zoomY
@@ -1065,6 +1097,7 @@ Item {
                 }
 
                 onDoubleClicked: function(mouse) {
+                    if (mouse.button !== Qt.LeftButton) return
                     if (panel.zoomScale > 1.0) {
                         panel.zoomScale = 1.0
                         panel.zoomX = 0
@@ -1152,7 +1185,7 @@ Item {
             anchors.bottomMargin: 14
             height: 64
             readonly property real filmstripWidth: panel.screenshots.length > 0 ? (panel.screenshots.length * 76 + (panel.screenshots.length - 1) * 8) : 0
-            width: Math.min(parent.width - 96, Math.max(120, filmstripWidth + 36))
+            width: Math.min(parent.width - 96, Math.max(120, filmstripWidth + 32))
             radius: Theme.radiusMd
             color: Theme.surfaceContainerHighest
             border.width: 1
@@ -1160,8 +1193,27 @@ Item {
             z: 10
             clip: true
 
-            // Absorb clicks on dock bar background
-            MouseArea { anchors.fill: parent }
+            // Absorb left and right clicks on dock bar background so clicks don't close viewer or hit background
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: function(mouse) {
+                    if (mouse.button === Qt.RightButton && panel.currentViewerItem) {
+                        screenshotContextMenu.showAt(thumbBar, mouse.x, mouse.y, panel.currentViewerItem, panel.viewerIndex)
+                    }
+                }
+            }
+
+            // Mouse wheel horizontally scrolls thumbnail strip
+            WheelHandler {
+                target: null
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: function(event) {
+                    var delta = event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                    if (delta === 0) delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : event.pixelDelta.x
+                    thumbList.contentX = Math.max(0, Math.min(Math.max(0, thumbList.contentWidth - thumbList.width), thumbList.contentX - delta))
+                }
+            }
 
             ListView {
                 id: thumbList
@@ -1170,6 +1222,7 @@ Item {
                 anchors.rightMargin: 16
                 anchors.topMargin: 7
                 anchors.bottomMargin: 7
+                clip: true
                 orientation: ListView.Horizontal
                 spacing: 8
                 model: panel.screenshots
@@ -1185,14 +1238,15 @@ Item {
                 delegate: Rectangle {
                     id: tItem
                     readonly property bool isActive: index === panel.viewerIndex
+                    readonly property bool isHov: tHov.hovered
                     width: 76
                     height: 50
                     radius: Theme.radiusSm
                     clip: true
                     color: Theme.surfaceContainerHigh
                     border.width: isActive ? 2 : 1
-                    border.color: isActive ? Theme.primary : (tMouse.containsMouse ? Theme.outline : Theme.outlineVariant)
-                    opacity: isActive ? 1.0 : (tMouse.containsMouse ? 0.9 : 0.6)
+                    border.color: isActive ? Theme.primary : (isHov ? Theme.outline : Theme.outlineVariant)
+                    opacity: isActive ? 1.0 : (isHov ? 0.9 : 0.6)
 
                     Behavior on opacity { NumberAnimation { duration: 100 } }
                     Behavior on border.color { ColorAnimation { duration: 100 } }
@@ -1205,16 +1259,25 @@ Item {
                         fillMode: Image.PreserveAspectCrop
                     }
 
-                    MouseArea {
-                        id: tMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
+                    // Hover tracker without stealing drag events
+                    HoverHandler {
+                        id: tHov
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            panel.zoomScale = 1.0
-                            panel.zoomX = 0
-                            panel.zoomY = 0
-                            panel.viewerIndex = index
+                    }
+
+                    // TapHandler selects screenshot on click, but allows ListView to drag/slide smoothly!
+                    TapHandler {
+                        cursorShape: Qt.PointingHandCursor
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onTapped: function(eventPoint, button) {
+                            if (button === Qt.RightButton) {
+                                screenshotContextMenu.showAt(tItem, eventPoint.position.x, eventPoint.position.y, modelData, index)
+                            } else {
+                                panel.zoomScale = 1.0
+                                panel.zoomX = 0
+                                panel.zoomY = 0
+                                panel.viewerIndex = index
+                            }
                         }
                     }
                 }
@@ -1227,12 +1290,27 @@ Item {
     // ========================================================
     Popup {
         id: deleteItemDialog
-        anchors.centerIn: parent
-        width: 370
+        parent: Overlay.overlay
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 2) : 0
+        width: parent ? Math.min(parent.width - 40, 370) : 370
         padding: 20
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 100; easing.type: Easing.InCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.95; duration: 100; easing.type: Easing.InCubic }
+            }
+        }
 
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
         background: Rectangle {

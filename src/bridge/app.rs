@@ -373,6 +373,10 @@ pub mod qobject {
         fn clear_instance_live_log(self: Pin<&mut AppController>, id: &QString);
 
         #[qinvokable]
+        #[cxx_name = "uploadToMclogs"]
+        fn upload_to_mclogs(self: Pin<&mut AppController>, content: &QString);
+
+        #[qinvokable]
         #[cxx_name = "updateInstanceSettings"]
         fn update_instance_settings(
             self: Pin<&mut AppController>,
@@ -408,6 +412,10 @@ pub mod qobject {
 
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
+
+        #[qsignal]
+        #[cxx_name = "mclogsUploadFinished"]
+        fn mclogs_upload_finished(self: Pin<&mut AppController>, success: bool, url_or_error: QString);
 
         #[qsignal]
         #[cxx_name = "toastWithAction"]
@@ -1392,6 +1400,53 @@ impl qobject::AppController {
         let instance_svc = crate::instance::global_instance_service();
         let runtime = crate::auth::runtime();
         runtime.block_on(instance_svc.clear_live_log(&id_str));
+    }
+
+    pub fn upload_to_mclogs(self: Pin<&mut Self>, content: &QString) {
+        let text = content.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                if text.trim().is_empty() {
+                    return Err("Log is empty".to_string());
+                }
+                let client = reqwest::Client::new();
+                let resp = client
+                    .post("https://api.mclo.gs/1/log")
+                    .json(&serde_json::json!({
+                        "content": text,
+                        "source": "Nectar Launcher"
+                    }))
+                    .send()
+                    .await
+                    .map_err(|e| format!("Network error: {}", e))?;
+
+                let body: serde_json::Value = resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("Invalid response: {}", e))?;
+
+                if body["success"].as_bool() == Some(true) {
+                    if let Some(url) = body["url"].as_str() {
+                        return Ok(url.to_string());
+                    }
+                }
+                let err = body["error"].as_str().unwrap_or("Upload failed");
+                Err(err.to_string())
+            }.await;
+
+            let _ = qt_thread.queue(move |mut app| {
+                match res {
+                    Ok(url) => {
+                        app.as_mut().mclogs_upload_finished(true, QString::from(url.as_str()));
+                    }
+                    Err(err) => {
+                        app.as_mut().mclogs_upload_finished(false, QString::from(err.as_str()));
+                    }
+                }
+            });
+        });
     }
 
     pub fn update_instance_settings(
