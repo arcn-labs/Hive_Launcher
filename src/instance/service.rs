@@ -152,6 +152,7 @@ impl InstanceService {
             last_played: None,
             playtime_secs: 0,
             favorite: false,
+            author: None,
             game_dir: Some(instance_dir.to_string_lossy().to_string()),
         };
 
@@ -230,6 +231,7 @@ impl InstanceService {
             last_played: None,
             playtime_secs: 0,
             favorite: false,
+            author: original.author,
             game_dir: Some(new_dir.to_string_lossy().to_string()),
         };
 

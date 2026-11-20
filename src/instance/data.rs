@@ -81,6 +81,8 @@ pub struct InstanceData {
     #[serde(default)]
     pub favorite: bool,
     #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
     pub game_dir: Option<String>,
 }
 

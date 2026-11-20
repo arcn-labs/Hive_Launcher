@@ -27,6 +27,41 @@ Item {
     property int currentTab: 0 // 0: Content, 1: Files, 2: Screenshots, 3: Worlds, 4: Logs, 5: Settings
     property var worlds: []
 
+    readonly property int modCount: (contentPanel && contentPanel.categoryCounts) ? contentPanel.categoryCounts.mod : 0
+    readonly property int allocatedRam: (currentInstance && currentInstance.ram_mb) ? currentInstance.ram_mb : 4096
+    readonly property string playtimeText: {
+        if (!currentInstance) return ""
+        var pt = currentInstance.playtime_secs || 0
+        if (pt === 0) return qsTr("Never played")
+        var h = Math.floor(pt / 3600)
+        var m = Math.floor((pt % 3600) / 60)
+        return h > 0 ? qsTr("%1h %2m played").arg(h).arg(m) : qsTr("%1m played").arg(m)
+    }
+
+    readonly property string authorText: {
+        if (!currentInstance) return ""
+        if (currentInstance.author && currentInstance.author.trim().length > 0) {
+            return qsTr("by %1").arg(currentInstance.author.trim())
+        }
+        return qsTr("by You")
+    }
+
+    readonly property string loaderNameOnly: {
+        if (!currentInstance || !currentInstance.loader) return "Vanilla"
+        var ldr = currentInstance.loader.toLowerCase()
+        if (ldr === "fabric") return "Fabric"
+        if (ldr === "neoforge" || ldr === "neo") return "NeoForge"
+        if (ldr === "forge") return "Forge"
+        if (ldr === "quilt") return "Quilt"
+        if (ldr === "vanilla") return "Vanilla"
+        return ldr.charAt(0).toUpperCase() + ldr.slice(1)
+    }
+
+    readonly property string mcVersionOnly: {
+        if (!currentInstance || !currentInstance.mc_version) return ""
+        return currentInstance.mc_version
+    }
+
     function reloadScreenshots() {
         if (screenshotsPanel) screenshotsPanel.reload()
     }
@@ -120,7 +155,20 @@ Item {
             color: Theme.surfaceContainer
             border.width: 1
             border.color: Theme.outlineVariant
+            clip: true
             visible: !(detailPage.currentTab === 4 && logTerminal.expanded)
+
+            // Subtle accent wash gradient
+            Rectangle {
+                anchors.fill: parent
+                radius: parent.radius
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.07) }
+                    GradientStop { position: 0.45; color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.02) }
+                    GradientStop { position: 1.0; color: "transparent" }
+                }
+            }
 
             RowLayout {
                 id: headerRow
@@ -128,7 +176,7 @@ Item {
                 anchors.margins: 14
                 spacing: 16
 
-                // 64x64 Rounded Squircle Icon
+                // 1. 64x64 Rounded Squircle Icon
                 Item {
                     width: 64; height: 64
 
@@ -176,10 +224,10 @@ Item {
                     }
                 }
 
-                // Name & Metadata
+                // 2. Name & Creator Subtitle
                 ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 4
+                    Layout.alignment: Qt.AlignVCenter
 
                     Txt {
                         role: "headline"
@@ -188,41 +236,142 @@ Item {
                         elide: Text.ElideRight
                     }
 
-                    RowLayout {
-                        spacing: 8
+                    Txt {
+                        role: "bodySmall"
+                        color: Theme.surfaceContentVariant
+                        text: detailPage.authorText
+                    }
+                }
 
-                        Chip {
-                            text: currentInstance ? ((currentInstance.loader ? currentInstance.loader.toUpperCase() : "VANILLA") + (currentInstance.loader_version ? (" " + currentInstance.loader_version) : "")) : ""
-                            selected: currentInstance && currentInstance.loader && currentInstance.loader.toLowerCase() === "fabric"
+                // Flexible Spacer Left
+                Item { Layout.fillWidth: true }
+
+                // 3. Middle Quick Stat Badges (Loader, Version, Playtime)
+                RowLayout {
+                    spacing: 8
+                    Layout.alignment: Qt.AlignVCenter
+
+                    // Loader pill (e.g. "Fabric", "Vanilla", "NeoForge")
+                    Rectangle {
+                        height: 32
+                        implicitWidth: ldrRow.implicitWidth + 20
+                        radius: Theme.radiusSm
+                        color: ldrHov.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        RowLayout {
+                            id: ldrRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Icon {
+                                path: Icons.modBlocks
+                                width: 14; height: 14
+                                color: Theme.primary
+                            }
+
+                            Txt {
+                                role: "caption"
+                                font.bold: true
+                                text: detailPage.loaderNameOnly
+                                color: Theme.surfaceContent
+                            }
                         }
 
-                        Chip {
-                            text: (currentInstance && currentInstance.mc_version) ? currentInstance.mc_version : ""
+                        MouseArea {
+                            id: ldrHov
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: detailPage.currentTab = 5
+                        }
+                    }
+
+                    // Minecraft Version pill (e.g. "1.20.1" / "26.3")
+                    Rectangle {
+                        height: 32
+                        implicitWidth: verRow.implicitWidth + 20
+                        radius: Theme.radiusSm
+                        color: verHov.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        RowLayout {
+                            id: verRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Icon {
+                                path: Icons.tag
+                                width: 14; height: 14
+                                color: Theme.primary
+                            }
+
+                            Txt {
+                                role: "caption"
+                                font.bold: true
+                                text: detailPage.mcVersionOnly
+                                color: Theme.surfaceContent
+                            }
                         }
 
-                        Txt {
-                            role: "caption"
-                            muted: true
-                            text: {
-                                if (!currentInstance) return ""
-                                var pt = currentInstance.playtime_secs || 0
-                                if (pt === 0) return qsTr("Never played")
-                                var h = Math.floor(pt / 3600)
-                                var m = Math.floor((pt % 3600) / 60)
-                                return h > 0 ? qsTr("%1h %2m played").arg(h).arg(m) : qsTr("%1m played").arg(m)
+                        MouseArea {
+                            id: verHov
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: detailPage.currentTab = 5
+                        }
+                    }
+
+                    // Playtime pill
+                    Rectangle {
+                        height: 32
+                        implicitWidth: playRow.implicitWidth + 20
+                        radius: Theme.radiusSm
+                        color: Theme.surfaceContainerHigh
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        RowLayout {
+                            id: playRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            Rectangle {
+                                width: 7; height: 7; radius: 3.5
+                                color: AppController.isLaunching ? Theme.primary : Theme.outline
+                                SequentialAnimation on opacity {
+                                    running: AppController.isLaunching
+                                    loops: Animation.Infinite
+                                    NumberAnimation { to: 0.3; duration: 600 }
+                                    NumberAnimation { to: 1.0; duration: 600 }
+                                }
+                            }
+
+                            Txt {
+                                role: "caption"
+                                font.bold: true
+                                text: AppController.isLaunching ? qsTr("Launching…") : detailPage.playtimeText
+                                color: AppController.isLaunching ? Theme.primary : Theme.surfaceContentVariant
                             }
                         }
                     }
                 }
 
-                // Header Action Buttons
+                // Flexible Spacer Right
+                Item { Layout.fillWidth: true }
+
+                // 4. Header Action Buttons
                 RowLayout {
                     spacing: 8
 
                     Button {
                         variant: "fill"
-                        iconPath: Icons.play
-                        text: qsTr("Play")
+                        iconPath: AppController.isLaunching ? "" : Icons.play
+                        text: AppController.isLaunching ? qsTr("Launching…") : qsTr("Play")
+                        enabled: !AppController.isLaunching
                         onClicked: {
                             if (currentInstance) {
                                 AppController.launchInstance(currentInstance.id)
@@ -241,13 +390,6 @@ Item {
                     }
 
                     IconButton {
-                        iconPath: Icons.settings
-                        label: qsTr("Settings")
-                        tonal: true
-                        onClicked: detailPage.currentTab = 5
-                    }
-
-                    IconButton {
                         id: moreBtn
                         iconPath: Icons.moreVertical
                         label: qsTr("More Options")
@@ -256,8 +398,9 @@ Item {
 
                         Popup {
                             id: morePopup
-                            y: parent.height + 4
-                            width: 180
+                            y: parent.height + 6
+                            x: -width + parent.width
+                            width: 190
                             padding: 6
                             background: Rectangle {
                                 radius: Theme.radiusSm
@@ -275,13 +418,30 @@ Item {
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
                                         Icon { path: Icons.copy; width: 14; height: 14; color: Theme.surfaceContentVariant }
-                                        Txt { role: "bodySmall"; text: qsTr("Duplicate") }
+                                        Txt { role: "bodySmall"; text: qsTr("Duplicate Instance") }
                                     }
                                     MouseArea {
                                         id: dupHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             morePopup.close()
                                             if (currentInstance) AppController.duplicateInstance(currentInstance.id)
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true; height: 32; radius: 4
+                                    color: iconEditHov.containsMouse ? Theme.surfaceContainerHigh : "transparent"
+                                    RowLayout {
+                                        anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
+                                        Icon { path: Icons.edit; width: 14; height: 14; color: Theme.surfaceContentVariant }
+                                        Txt { role: "bodySmall"; text: qsTr("Change Icon") }
+                                    }
+                                    MouseArea {
+                                        id: iconEditHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            morePopup.close()
+                                            if (currentInstance) detailPage.editIconRequested(currentInstance)
                                         }
                                     }
                                 }
@@ -311,7 +471,7 @@ Item {
                                     RowLayout {
                                         anchors.fill: parent; anchors.leftMargin: 8; spacing: 8
                                         Icon { path: Icons.trash; width: 14; height: 14; color: Theme.error }
-                                        Txt { role: "bodySmall"; text: qsTr("Delete"); color: Theme.error }
+                                        Txt { role: "bodySmall"; text: qsTr("Delete Instance"); color: Theme.error }
                                     }
                                     MouseArea {
                                         id: delHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
