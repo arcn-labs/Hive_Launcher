@@ -388,6 +388,27 @@ pub mod qobject {
         ) -> bool;
 
         #[qinvokable]
+        #[cxx_name = "updateInstanceSettingsFull"]
+        fn update_instance_settings_full(
+            self: Pin<&mut AppController>,
+            id: &QString,
+            name: &QString,
+            author: &QString,
+            override_java_memory: bool,
+            ram_mb: i32,
+            java_path: &QString,
+            jvm_args: &QString,
+            override_window: bool,
+            force_fullscreen: bool,
+            game_width: i32,
+            game_height: i32,
+            override_hooks: bool,
+            wrapper_cmd: &QString,
+            pre_launch_cmd: &QString,
+            post_exit_cmd: &QString,
+        ) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "fetchMcVersions"]
         fn fetch_mc_versions(self: Pin<&mut AppController>);
 
@@ -1030,18 +1051,40 @@ impl qobject::AppController {
                 Some(v) if !v.is_empty() => format!("{} {}", inst.loader.display_name(), v),
                 _ => inst.loader.display_name().to_string(),
             };
-            let ram = inst.ram_mb.unwrap_or(4096);
+            let (ram, is_custom_ram) = if inst.override_java_memory && inst.ram_mb.is_some() {
+                (inst.ram_mb.unwrap(), true)
+            } else {
+                (6144, false)
+            };
             runtime.block_on(async {
                 instance_svc.append_live_log(
                     &id_str,
                     format!("[{now}] [Nectar/INFO]: Preparing launch for instance '{}' (Minecraft {} • {})", inst.name, inst.mc_version, loader_label),
                 ).await;
+                let ram_src = if is_custom_ram { "Instance override" } else { "Global default" };
                 instance_svc.append_live_log(
                     &id_str,
-                    format!("[{now}] [Nectar/INFO]: Allocated memory: {} MB • Game dir: {}", ram, inst.game_dir.as_deref().unwrap_or("default")),
+                    format!("[{now}] [Nectar/INFO]: Allocated memory: {} MB ({}) • Game dir: {}", ram, ram_src, inst.game_dir.as_deref().unwrap_or("default")),
                 ).await;
                 if let Some(ref java) = inst.java_path {
                     instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Custom Java runtime: {java}")).await;
+                }
+                if let Some(ref jvm) = inst.jvm_args {
+                    instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Custom JVM flags: {jvm}")).await;
+                }
+                if inst.override_window {
+                    let fs = inst.force_fullscreen.unwrap_or(false);
+                    let w = inst.game_width.unwrap_or(1920);
+                    let h = inst.game_height.unwrap_or(1080);
+                    instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Window override: {}x{} (fullscreen={})", w, h, fs)).await;
+                }
+                if inst.override_hooks {
+                    if let Some(ref wrap) = inst.wrapper_cmd {
+                        instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/INFO]: Launch wrapper: {wrap}")).await;
+                    }
+                    if let Some(ref pre) = inst.pre_launch_cmd {
+                        instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/INFO]: Pre-launch hook: {pre}")).await;
+                    }
                 }
                 instance_svc.append_live_log(
                     &id_str,
@@ -1479,6 +1522,69 @@ impl qobject::AppController {
             }
             Err(e) => {
                 tracing::warn!("Failed to update settings: {e}");
+                self.as_mut().toast(QString::from(format!("Error: {e}").as_str()));
+                false
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_instance_settings_full(
+        mut self: Pin<&mut Self>,
+        id: &QString,
+        name: &QString,
+        author: &QString,
+        override_java_memory: bool,
+        ram_mb: i32,
+        java_path: &QString,
+        jvm_args: &QString,
+        override_window: bool,
+        force_fullscreen: bool,
+        game_width: i32,
+        game_height: i32,
+        override_hooks: bool,
+        wrapper_cmd: &QString,
+        pre_launch_cmd: &QString,
+        post_exit_cmd: &QString,
+    ) -> bool {
+        let id_str = id.to_string();
+        let name_str = name.to_string();
+        let author_str = author.to_string();
+        let jp_str = java_path.to_string();
+        let jvm_str = jvm_args.to_string();
+        let ram_opt = if ram_mb > 512 { Some(ram_mb as u32) } else { None };
+        let gw_opt = if game_width > 0 { Some(game_width as u32) } else { None };
+        let gh_opt = if game_height > 0 { Some(game_height as u32) } else { None };
+        let wrapper_str = wrapper_cmd.to_string();
+        let pre_str = pre_launch_cmd.to_string();
+        let post_str = post_exit_cmd.to_string();
+
+        let instance_svc = crate::instance::global_instance_service();
+        let runtime = crate::auth::runtime();
+        match runtime.block_on(instance_svc.update_instance_settings_full(
+            &id_str,
+            if name_str.trim().is_empty() { None } else { Some(name_str) },
+            if author_str.trim().is_empty() { None } else { Some(author_str) },
+            override_java_memory,
+            ram_opt,
+            if jp_str.trim().is_empty() { None } else { Some(jp_str) },
+            if jvm_str.trim().is_empty() { None } else { Some(jvm_str) },
+            override_window,
+            Some(force_fullscreen),
+            gw_opt,
+            gh_opt,
+            override_hooks,
+            if wrapper_str.trim().is_empty() { None } else { Some(wrapper_str) },
+            if pre_str.trim().is_empty() { None } else { Some(pre_str) },
+            if post_str.trim().is_empty() { None } else { Some(post_str) },
+        )) {
+            Ok(_inst) => {
+                self.as_mut().refresh_instances();
+                self.as_mut().toast(QString::from("Settings saved"));
+                true
+            }
+            Err(e) => {
+                tracing::warn!("Failed to update instance settings: {e}");
                 self.as_mut().toast(QString::from(format!("Error: {e}").as_str()));
                 false
             }

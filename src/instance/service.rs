@@ -145,9 +145,18 @@ impl InstanceService {
             icon_config: Some(icon_config),
             icon_path: Some(instance_dir.join("icon.png").to_string_lossy().to_string()),
             icon_rev: 1,
+            override_java_memory: false,
             java_path: None,
             ram_mb: params.ram_mb,
             jvm_args: None,
+            override_window: false,
+            force_fullscreen: None,
+            game_width: None,
+            game_height: None,
+            override_hooks: false,
+            wrapper_cmd: None,
+            pre_launch_cmd: None,
+            post_exit_cmd: None,
             created_at: now,
             last_played: None,
             playtime_secs: 0,
@@ -224,9 +233,18 @@ impl InstanceService {
             icon_config: original.icon_config,
             icon_path: if new_icon.exists() { Some(new_icon.to_string_lossy().to_string()) } else { None },
             icon_rev: 1,
+            override_java_memory: original.override_java_memory,
             java_path: original.java_path,
             ram_mb: original.ram_mb,
             jvm_args: original.jvm_args,
+            override_window: original.override_window,
+            force_fullscreen: original.force_fullscreen,
+            game_width: original.game_width,
+            game_height: original.game_height,
+            override_hooks: original.override_hooks,
+            wrapper_cmd: original.wrapper_cmd,
+            pre_launch_cmd: original.pre_launch_cmd,
+            post_exit_cmd: original.post_exit_cmd,
             created_at: now,
             last_played: None,
             playtime_secs: 0,
@@ -441,6 +459,78 @@ impl InstanceService {
         }
         instance.java_path = java_path.filter(|s| !s.trim().is_empty());
         instance.jvm_args = jvm_args.filter(|s| !s.trim().is_empty());
+
+        let json_str = serde_json::to_string_pretty(&instance)
+            .map_err(|e| format!("Failed to serialize instance: {e}"))?;
+        let _ = tokio::fs::write(instance_dir.join("instance.json"), json_str).await;
+
+        Ok(instance)
+    }
+
+    /// Full update for instance settings supporting overrides for Java/Memory, Window, and Hooks.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_instance_settings_full(
+        &self,
+        id: &str,
+        name: Option<String>,
+        author: Option<String>,
+        override_java_memory: bool,
+        ram_mb: Option<u32>,
+        java_path: Option<String>,
+        jvm_args: Option<String>,
+        override_window: bool,
+        force_fullscreen: Option<bool>,
+        game_width: Option<u32>,
+        game_height: Option<u32>,
+        override_hooks: bool,
+        wrapper_cmd: Option<String>,
+        pre_launch_cmd: Option<String>,
+        post_exit_cmd: Option<String>,
+    ) -> Result<InstanceData, String> {
+        let mut instance = self.get_instance(id).await.ok_or("Instance not found")?;
+        let root = self.get_instances_dir().await;
+        let instance_dir = root.join(id);
+
+        if let Some(n) = name {
+            if !n.trim().is_empty() {
+                instance.name = n.trim().to_string();
+            }
+        }
+        if let Some(a) = author {
+            instance.author = if a.trim().is_empty() { None } else { Some(a.trim().to_string()) };
+        }
+        instance.override_java_memory = override_java_memory;
+        if override_java_memory {
+            instance.ram_mb = ram_mb;
+            instance.java_path = java_path.filter(|s| !s.trim().is_empty());
+            instance.jvm_args = jvm_args.filter(|s| !s.trim().is_empty());
+        } else {
+            instance.ram_mb = None;
+            instance.java_path = None;
+            instance.jvm_args = None;
+        }
+
+        instance.override_window = override_window;
+        if override_window {
+            instance.force_fullscreen = force_fullscreen;
+            instance.game_width = game_width;
+            instance.game_height = game_height;
+        } else {
+            instance.force_fullscreen = None;
+            instance.game_width = None;
+            instance.game_height = None;
+        }
+
+        instance.override_hooks = override_hooks;
+        if override_hooks {
+            instance.wrapper_cmd = wrapper_cmd.filter(|s| !s.trim().is_empty());
+            instance.pre_launch_cmd = pre_launch_cmd.filter(|s| !s.trim().is_empty());
+            instance.post_exit_cmd = post_exit_cmd.filter(|s| !s.trim().is_empty());
+        } else {
+            instance.wrapper_cmd = None;
+            instance.pre_launch_cmd = None;
+            instance.post_exit_cmd = None;
+        }
 
         let json_str = serde_json::to_string_pretty(&instance)
             .map_err(|e| format!("Failed to serialize instance: {e}"))?;

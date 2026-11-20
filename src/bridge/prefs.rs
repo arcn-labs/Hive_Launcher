@@ -36,6 +36,13 @@ pub mod qobject {
         #[qproperty(QString, command_palette_hotkey)]
         #[qproperty(i32, allocated_ram_mb)]
         #[qproperty(QString, java_path)]
+        #[qproperty(QString, jvm_args)]
+        #[qproperty(bool, force_fullscreen)]
+        #[qproperty(i32, game_width)]
+        #[qproperty(i32, game_height)]
+        #[qproperty(QString, wrapper_cmd)]
+        #[qproperty(QString, pre_launch_cmd)]
+        #[qproperty(QString, post_exit_cmd)]
         #[qproperty(i32, ui_scale)]
         #[qproperty(bool, discord_rpc)]
         #[qproperty(bool, hide_on_launch)]
@@ -83,6 +90,13 @@ pub struct PreferencesRust {
     pub command_palette_hotkey: QString,
     pub allocated_ram_mb: i32,
     pub java_path: QString,
+    pub jvm_args: QString,
+    pub force_fullscreen: bool,
+    pub game_width: i32,
+    pub game_height: i32,
+    pub wrapper_cmd: QString,
+    pub pre_launch_cmd: QString,
+    pub post_exit_cmd: QString,
     pub ui_scale: i32,
     pub discord_rpc: bool,
     pub hide_on_launch: bool,
@@ -135,6 +149,13 @@ impl Default for PreferencesRust {
             command_palette_hotkey: QString::from("Ctrl+K"),
             allocated_ram_mb,
             java_path: QString::from(""),
+            jvm_args: QString::from("-XX:+UseG1GC -XX:+ParallelRefProcEnabled"),
+            force_fullscreen: false,
+            game_width: 1920,
+            game_height: 1080,
+            wrapper_cmd: QString::from(""),
+            pre_launch_cmd: QString::from(""),
+            post_exit_cmd: QString::from(""),
             ui_scale: 100,
             discord_rpc: true,
             hide_on_launch: false,

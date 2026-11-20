@@ -8,6 +8,12 @@ import app.nectar
 Item {
     id: detailPage
     property string instanceId: ""
+    activeFocusOnTab: true
+
+    TapHandler {
+        onTapped: detailPage.forceActiveFocus()
+    }
+
     signal backRequested()
     signal editIconRequested(var instanceData)
     signal browseContentRequested()
@@ -629,8 +635,33 @@ Item {
                     clip: true
 
                     ScrollView {
+                        id: worldsScroll
                         anchors.fill: parent
                         anchors.margins: 10
+                        clip: true
+
+                        ScrollBar.vertical: ScrollBar {
+                            id: worldsVScroll
+                            parent: worldsScroll
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.right: parent.right
+                            anchors.rightMargin: 2
+                            anchors.topMargin: 2
+                            anchors.bottomMargin: 2
+                            z: 10
+                            width: 8
+                            policy: ScrollBar.AsNeeded
+                            minimumSize: height > 36 ? (36 / height) : 0.08
+                            contentItem: Rectangle {
+                                implicitWidth: 6
+                                implicitHeight: 36
+                                radius: 3
+                                color: worldsVScroll.pressed ? Theme.primary : (worldsVScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                                Behavior on color { ColorAnimation { duration: 100 } }
+                            }
+                            background: Item {}
+                        }
 
                         ListView {
                             id: worldsList
@@ -743,13 +774,41 @@ Item {
             // TAB 5: SETTINGS
             // ----------------------------------------------------
             ScrollView {
+                id: settingsScroll
                 clip: true
+
+                ScrollBar.vertical: ScrollBar {
+                    id: settingsVScroll
+                    parent: settingsScroll
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    anchors.rightMargin: 2
+                    anchors.topMargin: 2
+                    anchors.bottomMargin: 2
+                    z: 10
+                    width: 8
+                    policy: ScrollBar.AsNeeded
+                    minimumSize: height > 36 ? (36 / height) : 0.08
+                    contentItem: Rectangle {
+                        implicitWidth: 6
+                        implicitHeight: 36
+                        radius: 3
+                        color: settingsVScroll.pressed ? Theme.primary : (settingsVScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                        Behavior on color { ColorAnimation { duration: 100 } }
+                    }
+                    background: Item {}
+                }
+
+                TapHandler {
+                    onTapped: detailPage.forceActiveFocus()
+                }
 
                 ColumnLayout {
                     width: parent.width
-                    spacing: 20
+                    spacing: 18
 
-                    // General Instance Settings
+                    // 1. GENERAL CONFIGURATION CARD
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: genCol.implicitHeight + 32
@@ -761,163 +820,969 @@ Item {
                         ColumnLayout {
                             id: genCol
                             anchors.fill: parent
-                            anchors.margins: 16
+                            anchors.margins: 18
                             spacing: 14
 
-                            Txt {
-                                role: "title"
-                                text: qsTr("Instance Configuration")
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Icon {
+                                    path: Icons.settings
+                                    width: 18; height: 18
+                                    color: Theme.primary
+                                }
+                                Txt {
+                                    role: "title"
+                                    size: 16
+                                    text: qsTr("General Configuration")
+                                }
                             }
 
-                            ColumnLayout {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 4
+                                spacing: 14
 
-                                Txt {
-                                    role: "label"
-                                    text: qsTr("Instance Name")
-                                    color: Theme.surfaceContentVariant
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 1
+                                    spacing: 4
+
+                                    Txt {
+                                        role: "label"
+                                        text: qsTr("Instance Name")
+                                        color: Theme.surfaceContentVariant
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 40
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: nameInput.activeFocus ? 2 : 1
+                                        border.color: nameInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: nameInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            clip: true
+                                            font.pixelSize: 13
+                                            color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            text: currentInstance ? currentInstance.name : ""
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                        }
+                                    }
                                 }
 
-                                Rectangle {
+                                ColumnLayout {
                                     Layout.fillWidth: true
-                                    height: 40
-                                    radius: Theme.radiusSm
-                                    color: Theme.surfaceContainerHighest
-                                    border.width: nameInput.activeFocus ? 2 : 1
-                                    border.color: nameInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                    Layout.preferredWidth: 1
+                                    spacing: 4
 
-                                    TextInput {
-                                        id: nameInput
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        font.pixelSize: 13
-                                        color: Theme.surfaceContent
-                                        selectByMouse: true
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        text: currentInstance ? currentInstance.name : ""
+                                    Txt {
+                                        role: "label"
+                                        text: qsTr("Modpack Author / Creator")
+                                        color: Theme.surfaceContentVariant
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 40
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: authorInput.activeFocus ? 2 : 1
+                                        border.color: authorInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: authorInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            clip: true
+                                            font.pixelSize: 13
+                                            color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            text: (currentInstance && currentInstance.author) ? currentInstance.author : ""
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+
+                                            Text {
+                                                anchors.fill: parent
+                                                text: qsTr("You (Default)")
+                                                color: Theme.surfaceContentVariant
+                                                opacity: 0.5
+                                                font: parent.font
+                                                verticalAlignment: Text.AlignVCenter
+                                                visible: !parent.text && !parent.activeFocus
+                                            }
+                                        }
                                     }
                                 }
                             }
 
-                            // RAM Allocation Slider
-                            ColumnLayout {
+                            // Quick actions: Edit Icon, Open Folder, Copy Path
+                            RowLayout {
+                                spacing: 8
+                                Layout.topMargin: 4
+
+                                Button {
+                                    variant: "tonal"
+                                    iconPath: Icons.palette
+                                    text: qsTr("Change Icon")
+                                    onClicked: {
+                                        if (currentInstance) detailPage.editIconRequested(currentInstance)
+                                    }
+                                }
+
+                                Button {
+                                    variant: "tonal"
+                                    iconPath: Icons.folder
+                                    text: qsTr("Open Folder")
+                                    onClicked: {
+                                        if (currentInstance) AppController.openInstanceFolder(currentInstance.id)
+                                    }
+                                }
+
+                                Button {
+                                    variant: "tonal"
+                                    iconPath: Icons.copy
+                                    text: qsTr("Copy Path")
+                                    onClicked: {
+                                        if (currentInstance) {
+                                            var path = currentInstance.game_dir || ""
+                                            AppController.copyToClipboard(path)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. JAVA & MEMORY CARD (WITH OVERRIDE SWITCH)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: javaCol.implicitHeight + 32
+                        radius: Theme.radiusMd
+                        color: Theme.surfaceContainer
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        ColumnLayout {
+                            id: javaCol
+                            anchors.fill: parent
+                            anchors.margins: 18
+                            spacing: 14
+
+                            RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 6
+                                spacing: 8
+
+                                Icon {
+                                    path: Icons.bolt
+                                    width: 18; height: 18
+                                    color: Theme.primary
+                                }
+
+                                ColumnLayout {
+                                    spacing: 2
+                                    Txt {
+                                        role: "title"
+                                        size: 16
+                                        text: qsTr("Java Runtime & Memory Allocation")
+                                    }
+                                    Txt {
+                                        role: "caption"
+                                        color: Theme.surfaceContentVariant
+                                        text: qsTr("RAM and JVM configuration for this instance.")
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
 
                                 RowLayout {
-                                    Layout.fillWidth: true
-
+                                    spacing: 8
                                     Txt {
                                         role: "label"
-                                        text: qsTr("Allocated RAM")
-                                        color: Theme.surfaceContentVariant
+                                        text: qsTr("Override Global")
+                                        color: overrideJavaToggle.checked ? Theme.primary : Theme.surfaceContentVariant
+                                    }
+                                    Toggle {
+                                        id: overrideJavaToggle
+                                        checked: currentInstance ? !!currentInstance.override_java_memory : false
+                                    }
+                                }
+                            }
+
+                            // INHERIT BANNER (When Override is OFF)
+                            Rectangle {
+                                Layout.fillWidth: true
+                                visible: !overrideJavaToggle.checked
+                                height: 44
+                                radius: Theme.radiusSm
+                                color: Theme.surfaceContainerHighest
+                                border.width: 1
+                                border.color: Theme.outlineVariant
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 8
+
+                                    Icon {
+                                        path: Icons.info
+                                        width: 16; height: 16
+                                        color: Theme.primary
+                                    }
+
+                                    Txt {
+                                        role: "bodySmall"
+                                        text: qsTr("Using Global Defaults: %1 GB RAM • %2").arg(((Preferences.allocatedRamMb || 6144) / 1024).toFixed(1)).arg(Preferences.javaPath ? Preferences.javaPath : qsTr("Auto-detected Java"))
+                                        color: Theme.surfaceContent
                                     }
 
                                     Item { Layout.fillWidth: true }
 
+                                    Button {
+                                        variant: "tonal"
+                                        size: "sm"
+                                        text: qsTr("Customize")
+                                        onClicked: overrideJavaToggle.checked = true
+                                    }
+                                }
+                            }
+
+                            // ACTIVE OVERRIDE FIELDS (When Override is ON)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 14
+                                visible: overrideJavaToggle.checked
+
+                                // Memory Slider
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+
+                                        Txt {
+                                            role: "label"
+                                            text: qsTr("Custom Allocated RAM")
+                                            color: Theme.surfaceContentVariant
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        // Unified RAM badge & direct input: displays "6.0 / 11.3 GB"
+                                        Rectangle {
+                                            id: instRamPill
+                                            height: 30
+                                            width: instRamPillRow.implicitWidth + 18
+                                            radius: Theme.radiusSm
+                                            color: instRamNumInput.activeFocus ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                                            border.width: instRamNumInput.activeFocus ? 2 : 1
+                                            border.color: instRamNumInput.activeFocus ? Theme.primary : Theme.cardBorder
+
+                                            Row {
+                                                id: instRamPillRow
+                                                anchors.centerIn: parent
+                                                spacing: 2
+
+                                                TextInput {
+                                                    id: instRamNumInput
+                                                    text: (ramSlider.value / 1024).toFixed(1)
+                                                    font.pixelSize: 13
+                                                    font.bold: true
+                                                    color: Theme.primary
+                                                    verticalAlignment: TextInput.AlignVCenter
+                                                    horizontalAlignment: TextInput.AlignRight
+                                                    selectByMouse: true
+                                                    clip: true
+                                                    width: Math.max(26, contentWidth + 2)
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    validator: DoubleValidator {
+                                                        bottom: 1.0
+                                                        top: AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                        decimals: 2
+                                                        notation: DoubleValidator.StandardNotation
+                                                    }
+                                                    onTextEdited: {
+                                                        var clean = text.replace(/[^0-9.]/g, "")
+                                                        if (clean !== text) text = clean
+                                                        var val = parseFloat(text)
+                                                        if (!isNaN(val) && val >= 1.0) {
+                                                            var maxMb = AppController.deviceTotalRamMb > 0 ? AppController.deviceTotalRamMb : 65536
+                                                            ramSlider.value = Math.max(1024, Math.min(maxMb, Math.round(val * 1024)))
+                                                        }
+                                                    }
+                                                    onEditingFinished: {
+                                                        text = (ramSlider.value / 1024).toFixed(1)
+                                                    }
+                                                    onActiveFocusChanged: {
+                                                        if (!activeFocus) deselect()
+                                                    }
+                                                    Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                                    Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                                    Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                                }
+
+                                                Txt {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: " / " + (AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb.toFixed(1) + " GB" : "16.0 GB")
+                                                    role: "caption"
+                                                    weight: 600
+                                                    color: Theme.surfaceContentVariant
+                                                }
+                                            }
+
+                                            HoverHandler { cursorShape: Qt.IBeamCursor }
+                                            TapHandler {
+                                                onTapped: {
+                                                    instRamNumInput.forceActiveFocus()
+                                                    instRamNumInput.selectAll()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Slider {
+                                        id: ramSlider
+                                        Layout.fillWidth: true
+                                        from: 1024
+                                        to: Math.max(8192, Math.min(65536, (AppController.deviceTotalRamMb || 16384)))
+                                        stepSize: 512
+                                        value: (currentInstance && currentInstance.ram_mb) ? currentInstance.ram_mb : (Preferences.allocatedRamMb || 6144)
+                                        onMoved: {
+                                            if (!instRamNumInput.activeFocus) {
+                                                instRamNumInput.text = (value / 1024).toFixed(1)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Custom Java Runtime Path
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
                                     Txt {
-                                        role: "bodySmall"
-                                        font.bold: true
-                                        text: qsTr("%1 MB (%2 GB)").arg(ramSlider.value).arg((ramSlider.value / 1024).toFixed(1))
+                                        role: "label"
+                                        text: qsTr("Custom Java Binary Path (Optional)")
+                                        color: Theme.surfaceContentVariant
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 40
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: javaInput.activeFocus ? 2 : 1
+                                        border.color: javaInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: javaInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            clip: true
+                                            font.pixelSize: 13
+                                            color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            text: (currentInstance && currentInstance.java_path) ? currentInstance.java_path : ""
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+
+                                            Text {
+                                                anchors.fill: parent
+                                                text: qsTr("Leave empty to use global auto-detected Java")
+                                                color: Theme.surfaceContentVariant
+                                                opacity: 0.5
+                                                font: parent.font
+                                                verticalAlignment: Text.AlignVCenter
+                                                visible: !parent.text && !parent.activeFocus
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Custom JVM Arguments & Presets
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+
+                                        Txt {
+                                            role: "label"
+                                            text: qsTr("Custom JVM Arguments")
+                                            color: Theme.surfaceContentVariant
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        RowLayout {
+                                            spacing: 6
+
+                                            Txt {
+                                                role: "caption"
+                                                color: Theme.surfaceContentVariant
+                                                text: qsTr("Presets:")
+                                            }
+
+                                            Chip {
+                                                text: qsTr("G1GC")
+                                                interactive: true
+                                                onClicked: {
+                                                    jvmInput.text = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled"
+                                                    jvmInput.cursorPosition = 0
+                                                    jvmInput.deselect()
+                                                    detailPage.forceActiveFocus()
+                                                }
+                                            }
+
+                                            Chip {
+                                                text: qsTr("Aikar's Flags")
+                                                interactive: true
+                                                onClicked: {
+                                                    jvmInput.text = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1ReservePercent=20 -XX:InitiatingHeapOccupancyPercent=15 -XX:SurvivorRatio=32"
+                                                    jvmInput.cursorPosition = 0
+                                                    jvmInput.deselect()
+                                                    detailPage.forceActiveFocus()
+                                                }
+                                            }
+
+                                            Chip {
+                                                text: qsTr("ZGC")
+                                                interactive: true
+                                                onClicked: {
+                                                    jvmInput.text = "-XX:+UseZGC -XX:+ZGenerational"
+                                                    jvmInput.cursorPosition = 0
+                                                    jvmInput.deselect()
+                                                    detailPage.forceActiveFocus()
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 42
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: jvmInput.activeFocus ? 2 : 1
+                                        border.color: jvmInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: jvmInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            clip: true
+                                            font.pixelSize: 12
+                                            color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            text: (currentInstance && currentInstance.jvm_args) ? currentInstance.jvm_args : (Preferences.jvmArgs || "-XX:+UseG1GC -XX:+ParallelRefProcEnabled")
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. GAME WINDOW & DISPLAY (WITH OVERRIDE SWITCH)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: winCol.implicitHeight + 32
+                        radius: Theme.radiusMd
+                        color: Theme.surfaceContainer
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        ColumnLayout {
+                            id: winCol
+                            anchors.fill: parent
+                            anchors.margins: 18
+                            spacing: 14
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Icon {
+                                    path: Icons.window
+                                    width: 18; height: 18
+                                    color: Theme.primary
+                                }
+
+                                ColumnLayout {
+                                    spacing: 2
+                                    Txt {
+                                        role: "title"
+                                        size: 16
+                                        text: qsTr("Game Window & Resolution")
+                                    }
+                                    Txt {
+                                        role: "caption"
+                                        color: Theme.surfaceContentVariant
+                                        text: qsTr("Resolution and display mode for this instance.")
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                RowLayout {
+                                    spacing: 8
+                                    Txt {
+                                        role: "label"
+                                        text: qsTr("Override Global")
+                                        color: overrideWindowToggle.checked ? Theme.primary : Theme.surfaceContentVariant
+                                    }
+                                    Toggle {
+                                        id: overrideWindowToggle
+                                        checked: currentInstance ? !!currentInstance.override_window : false
+                                    }
+                                }
+                            }
+
+                            // INHERIT BANNER
+                            Rectangle {
+                                Layout.fillWidth: true
+                                visible: !overrideWindowToggle.checked
+                                height: 44
+                                radius: Theme.radiusSm
+                                color: Theme.surfaceContainerHighest
+                                border.width: 1
+                                border.color: Theme.outlineVariant
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 8
+
+                                    Icon {
+                                        path: Icons.info
+                                        width: 16; height: 16
                                         color: Theme.primary
                                     }
-                                }
 
-                                Slider {
-                                    id: ramSlider
-                                    Layout.fillWidth: true
-                                    from: 1024
-                                    to: 16384
-                                    stepSize: 512
-                                    value: (currentInstance && currentInstance.ram_mb) ? currentInstance.ram_mb : 4096
-                                }
-                            }
-
-                            // Java Runtime Path
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-
-                                Txt {
-                                    role: "label"
-                                    text: qsTr("Java Runtime Path (Optional)")
-                                    color: Theme.surfaceContentVariant
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 40
-                                    radius: Theme.radiusSm
-                                    color: Theme.surfaceContainerHighest
-                                    border.width: 1
-                                    border.color: Theme.outlineVariant
-
-                                    TextInput {
-                                        id: javaInput
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        font.pixelSize: 13
+                                    Txt {
+                                        role: "bodySmall"
+                                        text: qsTr("Using Global Window: %1").arg(Preferences.forceFullscreen ? qsTr("Fullscreen") : qsTr("%1×%2").arg(Preferences.gameWidth || 1920).arg(Preferences.gameHeight || 1080))
                                         color: Theme.surfaceContent
-                                        selectByMouse: true
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        text: (currentInstance && currentInstance.java_path) ? currentInstance.java_path : ""
+                                    }
 
-                                        Text {
-                                            anchors.fill: parent
-                                            text: qsTr("System default Java")
-                                            color: Theme.surfaceContentVariant
-                                            opacity: 0.5
-                                            font: parent.font
-                                            verticalAlignment: Text.AlignVCenter
-                                            visible: !parent.text && !parent.activeFocus
-                                        }
+                                    Item { Layout.fillWidth: true }
+
+                                    Button {
+                                        variant: "tonal"
+                                        size: "sm"
+                                        text: qsTr("Customize")
+                                        onClicked: overrideWindowToggle.checked = true
                                     }
                                 }
                             }
 
-                            // Custom JVM Arguments
+                            // ACTIVE OVERRIDE FIELDS
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 4
+                                spacing: 14
+                                visible: overrideWindowToggle.checked
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Txt {
+                                        role: "label"
+                                        text: qsTr("Start in Fullscreen")
+                                        color: Theme.surfaceContent
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Toggle {
+                                        id: fsToggle
+                                        checked: currentInstance ? !!currentInstance.force_fullscreen : (Preferences.forceFullscreen || false)
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    visible: !fsToggle.checked
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Txt {
+                                            role: "label"
+                                            text: qsTr("Window Dimensions (Width × Height)")
+                                            color: Theme.surfaceContentVariant
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        RowLayout {
+                                            spacing: 6
+                                            Chip {
+                                                text: qsTr("720p")
+                                                interactive: true
+                                                onClicked: { winWidthInput.text = "1280"; winHeightInput.text = "720"; }
+                                            }
+                                            Chip {
+                                                text: qsTr("1080p")
+                                                interactive: true
+                                                onClicked: { winWidthInput.text = "1920"; winHeightInput.text = "1080"; }
+                                            }
+                                            Chip {
+                                                text: qsTr("1440p")
+                                                interactive: true
+                                                onClicked: { winWidthInput.text = "2560"; winHeightInput.text = "1440"; }
+                                            }
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 12
+
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 38
+                                            radius: Theme.radiusSm
+                                            color: Theme.surfaceContainerHighest
+                                            border.width: winWidthInput.activeFocus ? 2 : 1
+                                            border.color: winWidthInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                            clip: true
+
+                                            TextInput {
+                                                id: winWidthInput
+                                                anchors.fill: parent; anchors.margins: 8
+                                                clip: true
+                                                font.pixelSize: 13; color: Theme.surfaceContent
+                                                selectByMouse: true
+                                                text: (currentInstance && currentInstance.game_width) ? currentInstance.game_width.toString() : (Preferences.gameWidth || 1920).toString()
+                                                onActiveFocusChanged: {
+                                                    if (!activeFocus) deselect()
+                                                }
+                                                Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                                Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                                Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                            }
+                                        }
+
+                                        Txt { text: "×"; font.bold: true; color: Theme.surfaceContentVariant }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true; height: 38
+                                            radius: Theme.radiusSm
+                                            color: Theme.surfaceContainerHighest
+                                            border.width: winHeightInput.activeFocus ? 2 : 1
+                                            border.color: winHeightInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                            clip: true
+
+                                            TextInput {
+                                                id: winHeightInput
+                                                anchors.fill: parent; anchors.margins: 8
+                                                clip: true
+                                                font.pixelSize: 13; color: Theme.surfaceContent
+                                                selectByMouse: true
+                                                text: (currentInstance && currentInstance.game_height) ? currentInstance.game_height.toString() : (Preferences.gameHeight || 1080).toString()
+                                                onActiveFocusChanged: {
+                                                    if (!activeFocus) deselect()
+                                                }
+                                                Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                                Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                                Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. COMMANDS & WRAPPERS CARD (WITH OVERRIDE SWITCH)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: hooksCol.implicitHeight + 32
+                        radius: Theme.radiusMd
+                        color: Theme.surfaceContainer
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        ColumnLayout {
+                            id: hooksCol
+                            anchors.fill: parent
+                            anchors.margins: 18
+                            spacing: 14
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Icon {
+                                    path: Icons.terminal
+                                    width: 18; height: 18
+                                    color: Theme.primary
+                                }
+
+                                ColumnLayout {
+                                    spacing: 2
+                                    Txt {
+                                        role: "title"
+                                        size: 16
+                                        text: qsTr("Launch Commands & Wrappers")
+                                    }
+                                    Txt {
+                                        role: "caption"
+                                        color: Theme.surfaceContentVariant
+                                        text: qsTr("Gamemode, MangoHud, pre-launch and post-exit scripts.")
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                RowLayout {
+                                    spacing: 8
+                                    Txt {
+                                        role: "label"
+                                        text: qsTr("Override Global")
+                                        color: overrideHooksToggle.checked ? Theme.primary : Theme.surfaceContentVariant
+                                    }
+                                    Toggle {
+                                        id: overrideHooksToggle
+                                        checked: currentInstance ? !!currentInstance.override_hooks : false
+                                    }
+                                }
+                            }
+
+                            // INHERIT BANNER
+                            Rectangle {
+                                Layout.fillWidth: true
+                                visible: !overrideHooksToggle.checked
+                                height: 44
+                                radius: Theme.radiusSm
+                                color: Theme.surfaceContainerHighest
+                                border.width: 1
+                                border.color: Theme.outlineVariant
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 8
+
+                                    Icon {
+                                        path: Icons.info
+                                        width: 16; height: 16
+                                        color: Theme.primary
+                                    }
+
+                                    Txt {
+                                        role: "bodySmall"
+                                        text: Preferences.wrapperCmd ? qsTr("Using Global Wrapper: %1").arg(Preferences.wrapperCmd) : qsTr("No global wrapper configured.")
+                                        color: Theme.surfaceContent
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Button {
+                                        variant: "tonal"
+                                        size: "sm"
+                                        text: qsTr("Customize")
+                                        onClicked: overrideHooksToggle.checked = true
+                                    }
+                                }
+                            }
+
+                            // ACTIVE OVERRIDE FIELDS
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+                                visible: overrideHooksToggle.checked
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Txt { role: "label"; text: qsTr("Wrapper Command (e.g. gamemoderun, mangohud)"); color: Theme.surfaceContentVariant }
+                                    Rectangle {
+                                        Layout.fillWidth: true; height: 38
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: wrapperInput.activeFocus ? 2 : 1
+                                        border.color: wrapperInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: wrapperInput
+                                            anchors.fill: parent; anchors.margins: 8
+                                            clip: true
+                                            font.pixelSize: 13; color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            text: (currentInstance && currentInstance.wrapper_cmd) ? currentInstance.wrapper_cmd : (Preferences.wrapperCmd || "")
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Txt { role: "label"; text: qsTr("Pre-Launch Command (Runs before game starts)"); color: Theme.surfaceContentVariant }
+                                    Rectangle {
+                                        Layout.fillWidth: true; height: 38
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: preLaunchInput.activeFocus ? 2 : 1
+                                        border.color: preLaunchInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: preLaunchInput
+                                            anchors.fill: parent; anchors.margins: 8
+                                            clip: true
+                                            font.pixelSize: 13; color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            text: (currentInstance && currentInstance.pre_launch_cmd) ? currentInstance.pre_launch_cmd : ""
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    Txt { role: "label"; text: qsTr("Post-Exit Command (Runs after game closes)"); color: Theme.surfaceContentVariant }
+                                    Rectangle {
+                                        Layout.fillWidth: true; height: 38
+                                        radius: Theme.radiusSm
+                                        color: Theme.surfaceContainerHighest
+                                        border.width: postExitInput.activeFocus ? 2 : 1
+                                        border.color: postExitInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                        clip: true
+
+                                        TextInput {
+                                            id: postExitInput
+                                            anchors.fill: parent; anchors.margins: 8
+                                            clip: true
+                                            font.pixelSize: 13; color: Theme.surfaceContent
+                                            selectByMouse: true
+                                            text: (currentInstance && currentInstance.post_exit_cmd) ? currentInstance.post_exit_cmd : ""
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: detailPage.forceActiveFocus()
+                                            Keys.onEnterPressed: detailPage.forceActiveFocus()
+                                            Keys.onEscapePressed: detailPage.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. SAVE & RESET ACTION BAR
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 60
+                        radius: Theme.radiusMd
+                        color: Theme.surfaceContainerHigh
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 10
+                            anchors.bottomMargin: 10
+                            spacing: 12
+
+                            RowLayout {
+                                spacing: 8
+                                Layout.alignment: Qt.AlignVCenter
+
+                                Icon {
+                                    path: Icons.sparkle
+                                    width: 16; height: 16
+                                    color: Theme.primary
+                                }
 
                                 Txt {
                                     role: "label"
-                                    text: qsTr("Custom JVM Arguments")
-                                    color: Theme.surfaceContentVariant
+                                    text: qsTr("Instance Configuration")
+                                    font.bold: true
+                                    color: Theme.surfaceContent
                                 }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 40
-                                    radius: Theme.radiusSm
-                                    color: Theme.surfaceContainerHighest
-                                    border.width: 1
-                                    border.color: Theme.outlineVariant
+                                Txt {
+                                    role: "caption"
+                                    text: qsTr("• Save to apply custom settings")
+                                    color: Theme.surfaceContentVariant
+                                }
+                            }
 
-                                    TextInput {
-                                        id: jvmInput
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        font.pixelSize: 13
-                                        color: Theme.surfaceContent
-                                        selectByMouse: true
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        text: (currentInstance && currentInstance.jvm_args) ? currentInstance.jvm_args : ""
+                            Item { Layout.fillWidth: true }
 
-                                        Text {
-                                            anchors.fill: parent
-                                            text: qsTr("-XX:+UseG1GC")
-                                            color: Theme.surfaceContentVariant
-                                            opacity: 0.5
-                                            font: parent.font
-                                            verticalAlignment: Text.AlignVCenter
-                                            visible: !parent.text && !parent.activeFocus
-                                        }
-                                    }
+                            Button {
+                                variant: "tonal"
+                                iconPath: Icons.refresh
+                                text: qsTr("Reset Overrides to Global Defaults")
+                                Layout.alignment: Qt.AlignVCenter
+                                onClicked: {
+                                    overrideJavaToggle.checked = false
+                                    overrideWindowToggle.checked = false
+                                    overrideHooksToggle.checked = false
+                                    ramSlider.value = Preferences.allocatedRamMb || 6144
+                                    javaInput.text = ""
+                                    jvmInput.text = Preferences.jvmArgs || "-XX:+UseG1GC -XX:+ParallelRefProcEnabled"
+                                    fsToggle.checked = Preferences.forceFullscreen || false
+                                    winWidthInput.text = (Preferences.gameWidth || 1920).toString()
+                                    winHeightInput.text = (Preferences.gameHeight || 1080).toString()
+                                    wrapperInput.text = ""
+                                    preLaunchInput.text = ""
+                                    postExitInput.text = ""
                                 }
                             }
 
@@ -925,14 +1790,25 @@ Item {
                                 variant: "fill"
                                 text: qsTr("Save Settings")
                                 iconPath: Icons.check
+                                Layout.alignment: Qt.AlignVCenter
                                 onClicked: {
                                     if (currentInstance) {
-                                        AppController.updateInstanceSettings(
+                                        AppController.updateInstanceSettingsFull(
                                             currentInstance.id,
                                             nameInput.text,
+                                            authorInput.text,
+                                            overrideJavaToggle.checked,
                                             ramSlider.value,
                                             javaInput.text,
-                                            jvmInput.text
+                                            jvmInput.text,
+                                            overrideWindowToggle.checked,
+                                            fsToggle.checked,
+                                            parseInt(winWidthInput.text) || 1920,
+                                            parseInt(winHeightInput.text) || 1080,
+                                            overrideHooksToggle.checked,
+                                            wrapperInput.text,
+                                            preLaunchInput.text,
+                                            postExitInput.text
                                         )
                                     }
                                 }
@@ -940,7 +1816,7 @@ Item {
                         }
                     }
 
-                    // Danger Zone
+                    // 6. DANGER ZONE
                     Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: dangerCol.implicitHeight + 28
@@ -952,8 +1828,8 @@ Item {
                         ColumnLayout {
                             id: dangerCol
                             anchors.fill: parent
-                            anchors.margins: 14
-                            spacing: 8
+                            anchors.margins: 16
+                            spacing: 10
 
                             Txt {
                                 role: "title"
@@ -963,18 +1839,33 @@ Item {
 
                             Txt {
                                 role: "bodySmall"
-                                text: qsTr("Deleting this instance removes all installed mods, configs, screenshots, and save games permanently.")
+                                text: qsTr("Permanently delete or duplicate this instance. Deleted instances cannot be recovered.")
                                 color: Theme.surfaceContentVariant
                             }
 
-                            Button {
-                                variant: "tonal"
-                                iconPath: Icons.trash
-                                text: qsTr("Delete Instance")
-                                onClicked: {
-                                    if (currentInstance) {
-                                        AppController.deleteInstance(currentInstance.id)
-                                        detailPage.backRequested()
+                            RowLayout {
+                                spacing: 8
+
+                                Button {
+                                    variant: "tonal"
+                                    iconPath: Icons.copy
+                                    text: qsTr("Duplicate Instance")
+                                    onClicked: {
+                                        if (currentInstance) {
+                                            AppController.duplicateInstance(currentInstance.id)
+                                        }
+                                    }
+                                }
+
+                                Button {
+                                    variant: "tonal"
+                                    iconPath: Icons.trash
+                                    text: qsTr("Delete Instance")
+                                    onClicked: {
+                                        if (currentInstance) {
+                                            AppController.deleteInstance(currentInstance.id)
+                                            detailPage.backRequested()
+                                        }
                                     }
                                 }
                             }

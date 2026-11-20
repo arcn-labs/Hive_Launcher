@@ -68,11 +68,29 @@ pub struct InstanceData {
     #[serde(default)]
     pub icon_rev: u64,
     #[serde(default)]
+    pub override_java_memory: bool,
+    #[serde(default)]
     pub java_path: Option<String>,
     #[serde(default)]
     pub ram_mb: Option<u32>,
     #[serde(default)]
     pub jvm_args: Option<String>,
+    #[serde(default)]
+    pub override_window: bool,
+    #[serde(default)]
+    pub force_fullscreen: Option<bool>,
+    #[serde(default)]
+    pub game_width: Option<u32>,
+    #[serde(default)]
+    pub game_height: Option<u32>,
+    #[serde(default)]
+    pub override_hooks: bool,
+    #[serde(default)]
+    pub wrapper_cmd: Option<String>,
+    #[serde(default)]
+    pub pre_launch_cmd: Option<String>,
+    #[serde(default)]
+    pub post_exit_cmd: Option<String>,
     pub created_at: DateTime<Utc>,
     #[serde(default)]
     pub last_played: Option<DateTime<Utc>>,

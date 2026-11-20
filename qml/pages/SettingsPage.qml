@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Dialogs
 import app.nectar
 
@@ -8,6 +9,11 @@ Item {
     id: page
     property bool active: true
     property string currentSection: "appearance"
+    activeFocusOnTab: true
+
+    TapHandler {
+        onTapped: page.forceActiveFocus()
+    }
 
     readonly property bool wideLayout: page.width >= 680
 
@@ -215,6 +221,26 @@ Item {
         contentHeight: column.implicitHeight + Theme.contentPadding * 2
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+
+        ScrollBar.vertical: ScrollBar {
+            id: settingsFlickScroll
+            width: 8
+            rightPadding: 2
+            policy: ScrollBar.AsNeeded
+            minimumSize: height > 36 ? (36 / height) : 0.08
+            contentItem: Rectangle {
+                implicitWidth: 6
+                implicitHeight: 36
+                radius: 3
+                color: settingsFlickScroll.pressed ? Theme.primary : (settingsFlickScroll.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                Behavior on color { ColorAnimation { duration: 100 } }
+            }
+            background: Item {}
+        }
+
+        TapHandler {
+            onTapped: page.forceActiveFocus()
+        }
 
         Column {
             id: column
@@ -425,40 +451,186 @@ Item {
 
                     Column {
                         width: parent.width
-
-                        // Java Runtime
-                        ListRow {
-                            width: parent.width
-                            iconPath: Icons.coffee
-                            title: qsTr("Java Runtime")
-                            description: qsTr("Eclipse Temurin 21.0.5 64-Bit (Auto-detected)")
-                            Button {
-                                variant: "tonal"
-                                size: "sm"
-                                text: qsTr("Change")
-                            }
-                        }
-
-                        Divider { width: parent.width }
+                        spacing: 12
 
                         // Maximum RAM
                         ListRow {
                             width: parent.width
                             iconPath: Icons.bolt
-                            title: qsTr("Maximum Memory (RAM)")
-                            description: qsTr("Allocated RAM for running Minecraft instances (%1 GB).").arg(settingsRamSlider.value)
+                            title: qsTr("Default Memory Allocation (RAM)")
+                            description: qsTr("Allocated RAM for running Minecraft instances (%1 GB).").arg(((Preferences.allocatedRamMb || 6144) / 1024).toFixed(1))
 
-                            ValueSlider {
-                                id: settingsRamSlider
-                                width: 220
-                                from: 2
-                                to: 16
-                                step: 1
-                                value: Math.max(2, Math.min(16, Math.round(Preferences.allocatedRamMb / 1024)))
-                                label: qsTr("Max RAM")
-                                valueText: qsTr("%1 GB").arg(value)
-                                onMoved: (v) => {
-                                    Preferences.allocatedRamMb = v * 1024
+                            Row {
+                                spacing: 12
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                ValueSlider {
+                                    id: settingsRamSlider
+                                    width: 175
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    from: 2048
+                                    to: {
+                                        var totalGb = AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 16.0
+                                        return Math.max(4096, Math.floor(totalGb * 2) * 512)
+                                    }
+                                    step: 512 // 0.5 GB step
+                                    value: Math.max(from, Math.min(to, Preferences.allocatedRamMb || 6144))
+                                    label: qsTr("Max RAM")
+                                    valueText: qsTr("%1 GB").arg((value / 1024).toFixed(1))
+                                    onMoved: (val) => {
+                                        Preferences.allocatedRamMb = val
+                                        if (!settingsRamInput.activeFocus) {
+                                            settingsRamInput.text = (val / 1024).toFixed(1)
+                                        }
+                                    }
+                                }
+
+                                // Unified RAM badge & direct input: displays "6.0 / 11.3 GB"
+                                Rectangle {
+                                    id: settingsRamPill
+                                    height: 32
+                                    width: settingsRamPillRow.implicitWidth + 20
+                                    radius: Theme.radiusSm
+                                    color: settingsRamInput.activeFocus ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                                    border.width: settingsRamInput.activeFocus ? 2 : 1
+                                    border.color: settingsRamInput.activeFocus ? Theme.primary : Theme.cardBorder
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    Row {
+                                        id: settingsRamPillRow
+                                        anchors.centerIn: parent
+                                        spacing: 2
+
+                                        TextInput {
+                                            id: settingsRamInput
+                                            text: ((Preferences.allocatedRamMb || 6144) / 1024).toFixed(1)
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                            color: Theme.primary
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            horizontalAlignment: TextInput.AlignRight
+                                            selectByMouse: true
+                                            clip: true
+                                            width: Math.max(26, contentWidth + 2)
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            validator: DoubleValidator {
+                                                bottom: 1.0
+                                                top: AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                decimals: 2
+                                                notation: DoubleValidator.StandardNotation
+                                            }
+                                            onTextEdited: {
+                                                var clean = text.replace(/[^0-9.]/g, "")
+                                                if (clean !== text) text = clean
+                                                var val = parseFloat(text)
+                                                if (!isNaN(val) && val >= 1.0) {
+                                                    var maxAllowed = AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                    var clamped = Math.min(val, maxAllowed)
+                                                    Preferences.allocatedRamMb = Math.round(clamped * 1024)
+                                                }
+                                            }
+                                            onEditingFinished: {
+                                                var val = parseFloat(text)
+                                                if (!isNaN(val) && val >= 1.0) {
+                                                    var maxAllowed = AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb : 64.0
+                                                    var clamped = Math.min(val, maxAllowed)
+                                                    Preferences.allocatedRamMb = Math.round(clamped * 1024)
+                                                }
+                                                text = ((Preferences.allocatedRamMb || 6144) / 1024).toFixed(1)
+                                            }
+                                            onActiveFocusChanged: {
+                                                if (!activeFocus) deselect()
+                                            }
+                                            Keys.onReturnPressed: page.forceActiveFocus()
+                                            Keys.onEnterPressed: page.forceActiveFocus()
+                                            Keys.onEscapePressed: page.forceActiveFocus()
+                                        }
+
+                                        Txt {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: " / " + (AppController.deviceTotalRamGb > 0 ? AppController.deviceTotalRamGb.toFixed(1) + " GB" : "16.0 GB")
+                                            role: "caption"
+                                            weight: 600
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
+
+                                    HoverHandler { cursorShape: Qt.IBeamCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            settingsRamInput.forceActiveFocus()
+                                            settingsRamInput.selectAll()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider { width: parent.width }
+
+                        // Java Runtime
+                        Column {
+                            width: parent.width
+                            spacing: 6
+
+                            ListRow {
+                                width: parent.width
+                                iconPath: Icons.coffee
+                                title: qsTr("Global Java Runtime Path")
+                                description: Preferences.javaPath ? Preferences.javaPath : qsTr("System default Java (Auto-detected per MC version)")
+
+                                Button {
+                                    variant: "tonal"
+                                    size: "sm"
+                                    text: Preferences.javaPath ? qsTr("Reset to Default") : qsTr("Set Custom Path")
+                                    onClicked: {
+                                        if (Preferences.javaPath) {
+                                            Preferences.javaPath = ""
+                                        } else {
+                                            javaGlobalInput.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 38
+                                radius: Theme.radiusSm
+                                color: Theme.surfaceContainerHighest
+                                border.width: javaGlobalInput.activeFocus ? 2 : 1
+                                border.color: javaGlobalInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                clip: true
+
+                                TextInput {
+                                    id: javaGlobalInput
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    clip: true
+                                    font.pixelSize: 13
+                                    color: Theme.surfaceContent
+                                    selectByMouse: true
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    text: Preferences.javaPath || ""
+                                    onTextChanged: Preferences.javaPath = text
+                                    onActiveFocusChanged: {
+                                        if (!activeFocus) deselect()
+                                    }
+                                    Keys.onReturnPressed: page.forceActiveFocus()
+                                    Keys.onEnterPressed: page.forceActiveFocus()
+                                    Keys.onEscapePressed: page.forceActiveFocus()
+
+                                    Text {
+                                        anchors.fill: parent
+                                        text: qsTr("e.g. /usr/bin/java or C:\\Program Files\\Java\\jdk-21\\bin\\javaw.exe")
+                                        color: Theme.surfaceContentVariant
+                                        opacity: 0.5
+                                        font: parent.font
+                                        verticalAlignment: Text.AlignVCenter
+                                        visible: !parent.text && !parent.activeFocus
+                                        elide: Text.ElideRight
+                                    }
                                 }
                             }
                         }
@@ -469,15 +641,192 @@ Item {
                         ListRow {
                             width: parent.width
                             iconPath: Icons.window
-                            title: qsTr("Game Window Resolution")
-                            description: qsTr("Launch resolution for Minecraft windows.")
+                            title: qsTr("Default Game Window")
+                            description: Preferences.forceFullscreen ? qsTr("Launch games in fullscreen") : qsTr("Launch resolution: %1×%2").arg(Preferences.gameWidth || 1920).arg(Preferences.gameHeight || 1080)
+
                             Segmented {
                                 options: [
-                                    { value: "native", label: qsTr("1080p") },
+                                    { value: "720p", label: qsTr("720p") },
+                                    { value: "1080p", label: qsTr("1080p") },
                                     { value: "1440p", label: qsTr("1440p") },
                                     { value: "fullscreen", label: qsTr("Fullscreen") }
                                 ]
-                                value: "native"
+                                value: Preferences.forceFullscreen ? "fullscreen" : (Preferences.gameWidth === 2560 ? "1440p" : (Preferences.gameWidth === 1280 ? "720p" : "1080p"))
+                                onPicked: (val) => {
+                                    if (val === "fullscreen") {
+                                        Preferences.forceFullscreen = true
+                                    } else {
+                                        Preferences.forceFullscreen = false
+                                        if (val === "720p") { Preferences.gameWidth = 1280; Preferences.gameHeight = 720 }
+                                        else if (val === "1440p") { Preferences.gameWidth = 2560; Preferences.gameHeight = 1440 }
+                                        else { Preferences.gameWidth = 1920; Preferences.gameHeight = 1080 }
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider { width: parent.width }
+
+                        // Global JVM Arguments & Presets
+                        Column {
+                            width: parent.width
+                            spacing: 8
+
+                            Item {
+                                width: parent.width
+                                height: 32
+
+                                Row {
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 8
+
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        path: Icons.terminal
+                                        width: 18; height: 18
+                                        color: Theme.surfaceContent
+                                    }
+
+                                    Txt {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "label"
+                                        size: 14
+                                        text: qsTr("Global JVM Arguments")
+                                    }
+                                }
+
+                                Row {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+
+                                    Txt {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        role: "caption"
+                                        color: Theme.surfaceContentVariant
+                                        text: qsTr("Presets:")
+                                    }
+
+                                    Chip {
+                                        text: qsTr("G1GC (Default)")
+                                        interactive: true
+                                        onClicked: {
+                                            Preferences.jvmArgs = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled"
+                                            jvmGlobalInput.cursorPosition = 0
+                                            jvmGlobalInput.deselect()
+                                            page.forceActiveFocus()
+                                        }
+                                    }
+
+                                    Chip {
+                                        text: qsTr("Aikar's Flags")
+                                        interactive: true
+                                        onClicked: {
+                                            Preferences.jvmArgs = "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1ReservePercent=20 -XX:InitiatingHeapOccupancyPercent=15 -XX:SurvivorRatio=32"
+                                            jvmGlobalInput.cursorPosition = 0
+                                            jvmGlobalInput.deselect()
+                                            page.forceActiveFocus()
+                                        }
+                                    }
+
+                                    Chip {
+                                        text: qsTr("ZGC (Low Latency)")
+                                        interactive: true
+                                        onClicked: {
+                                            Preferences.jvmArgs = "-XX:+UseZGC -XX:+ZGenerational"
+                                            jvmGlobalInput.cursorPosition = 0
+                                            jvmGlobalInput.deselect()
+                                            page.forceActiveFocus()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 40
+                                radius: Theme.radiusSm
+                                color: Theme.surfaceContainerHighest
+                                border.width: jvmGlobalInput.activeFocus ? 2 : 1
+                                border.color: jvmGlobalInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                clip: true
+
+                                TextInput {
+                                    id: jvmGlobalInput
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    clip: true
+                                    font.pixelSize: 12
+                                    color: Theme.surfaceContent
+                                    selectByMouse: true
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    text: Preferences.jvmArgs || "-XX:+UseG1GC -XX:+ParallelRefProcEnabled"
+                                    onTextChanged: Preferences.jvmArgs = text
+                                    onActiveFocusChanged: {
+                                        if (!activeFocus) deselect()
+                                    }
+                                    Keys.onReturnPressed: page.forceActiveFocus()
+                                    Keys.onEnterPressed: page.forceActiveFocus()
+                                    Keys.onEscapePressed: page.forceActiveFocus()
+                                }
+                            }
+                        }
+
+                        Divider { width: parent.width }
+
+                        // Launch Wrapper (gamemoderun / mangohud)
+                        Column {
+                            width: parent.width
+                            spacing: 6
+
+                            ListRow {
+                                width: parent.width
+                                iconPath: Icons.sparkle
+                                title: qsTr("Game Launch Wrapper (Linux Performance)")
+                                description: qsTr("Prefix command for gamemode, MangoHud, or discrete GPU (e.g. gamemoderun, mangohud, prime-run)")
+                            }
+
+                            Rectangle {
+                                width: parent.width
+                                height: 38
+                                radius: Theme.radiusSm
+                                color: Theme.surfaceContainerHighest
+                                border.width: wrapGlobalInput.activeFocus ? 2 : 1
+                                border.color: wrapGlobalInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                clip: true
+
+                                TextInput {
+                                    id: wrapGlobalInput
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    clip: true
+                                    font.pixelSize: 13
+                                    color: Theme.surfaceContent
+                                    selectByMouse: true
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    text: Preferences.wrapperCmd || ""
+                                    onTextChanged: Preferences.wrapperCmd = text
+                                    onActiveFocusChanged: {
+                                        if (!activeFocus) deselect()
+                                    }
+                                    Keys.onReturnPressed: page.forceActiveFocus()
+                                    Keys.onEnterPressed: page.forceActiveFocus()
+                                    Keys.onEscapePressed: page.forceActiveFocus()
+
+                                    Text {
+                                        anchors.fill: parent
+                                        text: qsTr("Leave empty or enter e.g. gamemoderun")
+                                        color: Theme.surfaceContentVariant
+                                        opacity: 0.5
+                                        font: parent.font
+                                        verticalAlignment: Text.AlignVCenter
+                                        visible: !parent.text && !parent.activeFocus
+                                        elide: Text.ElideRight
+                                    }
+                                }
                             }
                         }
                     }
