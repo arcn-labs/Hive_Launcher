@@ -54,6 +54,37 @@ pub fn scheme_json() -> Option<String> {
     Some(palette::scheme_json(s).to_string())
 }
 
+/// Returns the catalog of built-in shader wallpapers for Nectar.
+pub fn wallpapers_catalog_json() -> String {
+    let list = [
+        ("cherry_rainbow", "Cherry Rainbow", "cherry_rainbow.jpg"),
+        ("cherry_pagoda", "Cherry Pagoda", "cherry_pagoda.jpg"),
+        ("ocean_cliffs", "Ocean Cliffs", "ocean_cliffs.jpg"),
+        ("starry_night", "Starry Night", "starry_night.jpg"),
+        ("new_dawn", "New Dawn", "new_dawn.jpg"),
+        ("peaceful_day", "Peaceful Day", "peaceful_day.jpg"),
+        ("lonesome_tree", "Lonesome Tree", "lonesome_tree.jpg"),
+        ("golden_dusk", "Golden Dusk", "golden_dusk.jpg"),
+        ("misty_fjord", "Misty Fjord", "misty_fjord.jpg"),
+        ("desert_sunset", "Desert Sunset", "desert_sunset.jpg"),
+        ("midnight_ocean", "Midnight Ocean", "midnight_ocean.jpg"),
+        ("lush_meadow", "Lush Meadow", "lush_meadow.jpg"),
+        ("autumn_twilight", "Autumn Twilight", "autumn_twilight.jpg"),
+        ("frozen_peaks", "Frozen Peaks", "frozen_peaks.jpg"),
+        ("crystal_caves", "Crystal Caves", "crystal_caves.jpg"),
+        ("crimson_depths", "Crimson Depths", "crimson_depths.jpg"),
+    ];
+    let items: Vec<serde_json::Value> = list.iter().map(|(id, name, file)| {
+        serde_json::json!({
+            "id": id,
+            "name": name,
+            "file": file,
+            "source": format!("qrc:/wallpapers/{file}")
+        })
+    }).collect();
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
+}
+
 fn current_source() -> Option<Source> {
     if let Some(path) = current_wallpaper_path()
         && let Ok(meta) = fs::metadata(&path)

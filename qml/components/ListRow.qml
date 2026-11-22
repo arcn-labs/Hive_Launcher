@@ -59,10 +59,10 @@ Item {
     Item {
         id: trailingSlot
         anchors.right: parent.right
-        anchors.verticalCenter: row.stackTrailing ? undefined : parent.verticalCenter
-        anchors.top: row.stackTrailing ? texts.bottom : undefined
-        anchors.topMargin: 10
+        y: row.stackTrailing ? (texts.y + texts.height + 10) : Math.round((row.height - height) / 2)
         width: childrenRect.width
-        height: childrenRect.height
+        implicitWidth: childrenRect.width
+        implicitHeight: childrenRect.height
+        height: Math.max(0, childrenRect.height)
     }
 }

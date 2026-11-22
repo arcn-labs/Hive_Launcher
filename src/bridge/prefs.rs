@@ -47,6 +47,7 @@ pub mod qobject {
         #[qproperty(bool, discord_rpc)]
         #[qproperty(bool, hide_on_launch)]
         #[qproperty(QString, window_controls_style)]
+        #[qproperty(QString, homepage_wallpaper)]
         type Preferences = super::PreferencesRust;
 
         #[qinvokable]
@@ -101,6 +102,7 @@ pub struct PreferencesRust {
     pub discord_rpc: bool,
     pub hide_on_launch: bool,
     pub window_controls_style: QString,
+    pub homepage_wallpaper: QString,
 }
 
 impl Default for PreferencesRust {
@@ -109,6 +111,7 @@ impl Default for PreferencesRust {
         let seed = std::env::var("NECTAR_SEED").unwrap_or_else(|_| "wallpaper".to_string());
         let color_mode = std::env::var("NECTAR_COLOR_MODE").unwrap_or_else(|_| "system".to_string());
         let window_controls_style = std::env::var("NECTAR_WINDOW_CONTROLS_STYLE").unwrap_or_else(|_| "modern".to_string());
+        let wallpaper = std::env::var("NECTAR_WALLPAPER").unwrap_or_else(|_| "cherry_rainbow.jpg".to_string());
         let default_instances_dir = dirs::data_dir()
             .unwrap_or_else(|| std::path::PathBuf::from("."))
             .join("nectar")
@@ -160,6 +163,7 @@ impl Default for PreferencesRust {
             discord_rpc: true,
             hide_on_launch: false,
             window_controls_style: QString::from(window_controls_style.as_str()),
+            homepage_wallpaper: QString::from(wallpaper.as_str()),
         }
     }
 }

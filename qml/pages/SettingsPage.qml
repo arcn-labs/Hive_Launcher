@@ -462,7 +462,6 @@ Item {
 
                             Row {
                                 spacing: 12
-                                anchors.verticalCenter: parent.verticalCenter
 
                                 ValueSlider {
                                     id: settingsRamSlider

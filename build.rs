@@ -153,6 +153,29 @@ fn instance_icons_qrc() -> PathBuf {
     out_qrc
 }
 
+fn wallpapers_qrc() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/wallpapers");
+    let mut qrc = String::from("<RCC>\n  <qresource prefix=\"/wallpapers\">\n");
+    if let Ok(entries) = fs::read_dir(&dir) {
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let path = entry.path();
+            let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+            if ext == "jpg" || ext == "jpeg" || ext == "png" {
+                let file_name = path.file_name().unwrap().to_str().unwrap().to_string();
+                println!("cargo::rerun-if-changed={}", path.display());
+                let clean_path = path.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/");
+                qrc.push_str(&format!("    <file alias=\"{file_name}\">{clean_path}</file>\n"));
+            }
+        }
+    }
+    qrc.push_str("  </qresource>\n</RCC>\n");
+    let out_qrc = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("wallpapers.qrc");
+    fs::write(&out_qrc, qrc).expect("write wallpapers.qrc");
+    out_qrc
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=src/mark.rs");
     for qml in QML.iter().chain(QML_SINGLETONS.iter()) {
@@ -178,6 +201,7 @@ fn main() {
         .qrc(fonts_qrc())
         .qrc(shaders_qrc())
         .qrc(instance_icons_qrc())
+        .qrc(wallpapers_qrc())
         .files([
             "src/bridge/native.rs",
             "src/bridge/app.rs",

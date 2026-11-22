@@ -84,6 +84,7 @@ pub mod qobject {
         #[qproperty(QString, icon_presets_json)]
         #[qproperty(QString, available_mc_versions_json)]
         #[qproperty(QString, available_fabric_loaders_json)]
+        #[qproperty(QString, wallpapers_json)]
         type AppController = super::AppControllerRust;
 
         #[qinvokable]
@@ -519,6 +520,7 @@ pub struct AppControllerRust {
     pub icon_presets_json: QString,
     pub available_mc_versions_json: QString,
     pub available_fabric_loaders_json: QString,
+    pub wallpapers_json: QString,
 }
 
 fn detect_system_ram() -> (i32, f32, String) {
@@ -609,6 +611,7 @@ impl Default for AppControllerRust {
             icon_presets_json: QString::from(crate::instance::icon::presets_catalog_json().as_str()),
             available_mc_versions_json: QString::from("[]"),
             available_fabric_loaders_json: QString::from("[]"),
+            wallpapers_json: QString::from(crate::wallpaper::wallpapers_catalog_json().as_str()),
         }
     }
 }
