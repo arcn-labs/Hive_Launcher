@@ -3,6 +3,7 @@
 
 pub mod auth;
 mod bridge;
+pub mod explore;
 mod i18n;
 pub mod instance;
 mod mark;

@@ -432,8 +432,54 @@ pub mod qobject {
             color2: &QString,
         ) -> bool;
 
+        #[qinvokable]
+        #[cxx_name = "searchContent"]
+        fn search_content(self: Pin<&mut AppController>, query_json: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "resolveContentDependencies"]
+        fn resolve_content_dependencies(
+            self: Pin<&mut AppController>,
+            source: &QString,
+            project_id: &QString,
+            version_id: &QString,
+            mc_version: &QString,
+            loader: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "installContentBatch"]
+        fn install_content_batch(
+            self: Pin<&mut AppController>,
+            instance_id: &QString,
+            files_json: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "getBestContentVersion"]
+        fn get_best_content_version(
+            self: Pin<&mut AppController>,
+            source: &QString,
+            project_id: &QString,
+            mc_version: &QString,
+            loader: &QString,
+            content_type: &QString,
+        ) -> QString;
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
+
+        #[qsignal]
+        #[cxx_name = "contentSearchFinished"]
+        fn content_search_finished(self: Pin<&mut AppController>, success: bool, results_json: QString);
+
+        #[qsignal]
+        #[cxx_name = "contentDependenciesResolved"]
+        fn content_dependencies_resolved(self: Pin<&mut AppController>, success: bool, dependencies_json: QString);
+
+        #[qsignal]
+        #[cxx_name = "contentInstallFinished"]
+        fn content_install_finished(self: Pin<&mut AppController>, success: bool, message: QString);
 
         #[qsignal]
         #[cxx_name = "mclogsUploadFinished"]
@@ -1673,6 +1719,138 @@ impl qobject::AppController {
                 self.as_mut().toast(QString::from(format!("Error: {err}").as_str()));
                 false
             }
+        }
+    }
+
+    pub fn search_content(self: Pin<&mut Self>, query_json: &QString) {
+        let q_str = query_json.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                let query: crate::explore::types::ExploreSearchQuery =
+                    serde_json::from_str(&q_str).map_err(|e| format!("Invalid search query: {}", e))?;
+                let results = crate::explore::search_content(query)
+                    .await
+                    .map_err(|e| format!("Search error: {}", e))?;
+                serde_json::to_string(&results).map_err(|e| format!("JSON serialize error: {}", e))
+            }
+            .await;
+
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(json) => {
+                    app.as_mut().content_search_finished(true, QString::from(json.as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().content_search_finished(false, QString::from(err.as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn resolve_content_dependencies(
+        self: Pin<&mut Self>,
+        source: &QString,
+        project_id: &QString,
+        version_id: &QString,
+        mc_version: &QString,
+        loader: &QString,
+    ) {
+        let s_source = source.to_string();
+        let s_proj = project_id.to_string();
+        let s_ver = version_id.to_string();
+        let s_mc = mc_version.to_string();
+        let s_loader = loader.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                let deps = crate::explore::resolve_dependencies(
+                    &s_source,
+                    &s_proj,
+                    &s_ver,
+                    if s_mc.is_empty() { None } else { Some(&s_mc) },
+                    if s_loader.is_empty() { None } else { Some(&s_loader) },
+                )
+                .await
+                .map_err(|e| format!("Resolve dependencies error: {}", e))?;
+                serde_json::to_string(&deps).map_err(|e| format!("JSON serialize error: {}", e))
+            }
+            .await;
+
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(json) => {
+                    app.as_mut().content_dependencies_resolved(true, QString::from(json.as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().content_dependencies_resolved(false, QString::from(err.as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn install_content_batch(
+        self: Pin<&mut Self>,
+        instance_id: &QString,
+        files_json: &QString,
+    ) {
+        let inst_id = instance_id.to_string();
+        let f_str = files_json.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                let items: Vec<crate::explore::types::VersionFileItem> =
+                    serde_json::from_str(&f_str).map_err(|e| format!("Invalid files JSON: {}", e))?;
+                let count = items.len();
+                crate::explore::installer::install_batch(&inst_id, &items)
+                    .await
+                    .map_err(|e| format!("Install error: {}", e))?;
+                Ok(format!("Successfully installed {} item(s)", count))
+            }
+            .await;
+
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(msg) => {
+                    app.as_mut().toast(QString::from(msg.as_str()));
+                    app.as_mut().content_install_finished(true, QString::from(msg.as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().toast(QString::from(format!("Install failed: {}", err).as_str()));
+                    app.as_mut().content_install_finished(false, QString::from(err.as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn get_best_content_version(
+        self: Pin<&mut Self>,
+        source: &QString,
+        project_id: &QString,
+        mc_version: &QString,
+        loader: &QString,
+        content_type: &QString,
+    ) -> QString {
+        let s_source = source.to_string();
+        let s_proj = project_id.to_string();
+        let s_mc = mc_version.to_string();
+        let s_loader = loader.to_string();
+        let s_type = content_type.to_string();
+
+        let runtime = crate::auth::runtime();
+        let res = runtime.block_on(crate::explore::get_best_version(
+            &s_source,
+            &s_proj,
+            if s_mc.is_empty() { None } else { Some(&s_mc) },
+            if s_loader.is_empty() { None } else { Some(&s_loader) },
+            &s_type,
+        ));
+
+        match res {
+            Ok(Some(v)) => QString::from(serde_json::to_string(&v).unwrap_or_default().as_str()),
+            _ => QString::from("null"),
         }
     }
 }
