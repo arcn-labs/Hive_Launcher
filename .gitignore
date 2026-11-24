@@ -3,3 +3,4 @@ target/
 .qmlls.ini
 *.qmlc
 *.jsc
+roadmap.md
