@@ -26,6 +26,8 @@ pub struct ContentItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchPageResult {
+    #[serde(default)]
+    pub source: String,
     pub items: Vec<ContentItem>,
     pub total: u64,
     pub page: u32,

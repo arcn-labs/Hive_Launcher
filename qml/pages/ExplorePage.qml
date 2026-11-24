@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Shapes
+import QtQuick.Effects
 import app.nectar
 
 // Explore Page: High-performance Modrinth & CurseForge catalog browser
@@ -135,12 +136,39 @@ Item {
         }
     }
 
+    // Client-side cache to make tab/source switching instant: key -> { items, total, hasMore }
+    property var contentCache: ({})
+
+    function getCacheKey(src, type, query, sort, pg, ver, ldr, cat, inst) {
+        return (src || "") + "|" + (type || "") + "|" + (query || "").trim() + "|" + (sort || "") + "|" + (pg || 1) + "|" + (ver || "") + "|" + (ldr || "") + "|" + (cat || "") + "|" + (inst || "")
+    }
+
+    onSourceChanged: {
+        if (cardsList) cardsList.positionViewAtBeginning()
+    }
+
+    onContentTypeChanged: {
+        if (cardsList) cardsList.positionViewAtBeginning()
+    }
+
     // ----------------------------------------------------
     // Search Execution
     // ----------------------------------------------------
     function triggerSearch(resetPage) {
         if (resetPage) currentPage = 1
-        loading = true
+
+        var key = getCacheKey(source, contentType, searchQuery, sortBy, currentPage, selectedVersion, selectedLoader, selectedCategory, selectedInstanceId)
+
+        // Instant visual switch if already cached:
+        if (contentCache[key]) {
+            var cached = contentCache[key]
+            page.searchResults = cached.items || []
+            page.totalResults = cached.total || 0
+            page.hasMore = cached.hasMore || false
+            page.loading = false
+        } else {
+            page.loading = true
+        }
 
         var q = {
             query: searchQuery,
@@ -173,19 +201,38 @@ Item {
         function onContentSearchFinished(success, resultsJson) {
             page.loading = false
             if (!success) {
-                page.searchResults = []
-                page.totalResults = 0
-                page.hasMore = false
+                if (!page.searchResults || page.searchResults.length === 0) {
+                    page.searchResults = []
+                    page.totalResults = 0
+                    page.hasMore = false
+                }
                 return
             }
             try {
                 var data = JSON.parse(resultsJson)
-                page.searchResults = data.items || []
-                page.totalResults = data.total || 0
-                page.hasMore = data.hasMore || false
+                var resultSource = (data.source && data.source.length > 0) ? data.source : page.source
+
+                // Store in client cache
+                var key = getCacheKey(resultSource, page.contentType, page.searchQuery, page.sortBy, page.currentPage, page.selectedVersion, page.selectedLoader, page.selectedCategory, page.selectedInstanceId)
+                var nextCache = Object.assign({}, page.contentCache)
+                nextCache[key] = {
+                    items: data.items || [],
+                    total: data.total || 0,
+                    hasMore: data.hasMore || false
+                }
+                page.contentCache = nextCache
+
+                // Only apply directly to view if source still matches the active source
+                if (resultSource === page.source) {
+                    page.searchResults = data.items || []
+                    page.totalResults = data.total || 0
+                    page.hasMore = data.hasMore || false
+                }
             } catch(e) {
                 console.warn("Failed to parse explore search results:", e)
-                page.searchResults = []
+                if (!page.searchResults || page.searchResults.length === 0) {
+                    page.searchResults = []
+                }
             }
         }
 
@@ -238,35 +285,59 @@ Item {
             Rectangle {
                 id: sourceSwitcher
                 implicitHeight: 38
-                implicitWidth: 104
+                implicitWidth: 92
                 radius: Theme.pill(height)
                 color: Theme.surfaceContainerHigh
                 border.width: 1
                 border.color: Theme.outlineVariant
 
+                // Smooth sliding active thumb with snappy spring
+                Rectangle {
+                    id: switcherThumb
+                    y: 3
+                    x: page.source === "modrinth" ? 4 : parent.width - width - 4
+                    width: 40
+                    height: 32
+                    radius: Theme.pill(height)
+                    color: page.source === "modrinth"
+                        ? Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.22)
+                        : Qt.rgba(0xF1/255, 0x64/255, 0x36/255, 0.22)
+                    border.width: 1
+                    border.color: page.source === "modrinth" ? "#1BD96A" : "#F16436"
+
+                    Behavior on x {
+                        enabled: !Theme.reduceMotion
+                        SpringAnimation { spring: Theme.springSnappy; damping: Theme.dampingSnappy }
+                    }
+                    Behavior on color {
+                        enabled: !Theme.reduceMotion
+                        ColorAnimation { duration: Theme.fadeFast }
+                    }
+                    Behavior on border.color {
+                        enabled: !Theme.reduceMotion
+                        ColorAnimation { duration: Theme.fadeFast }
+                    }
+                }
+
                 Row {
-                    anchors.centerIn: parent
+                    anchors.fill: parent
+                    anchors.margins: 3
                     spacing: 4
 
                     // Modrinth Logo Button
-                    Rectangle {
-                        width: 44
-                        height: 30
-                        radius: Theme.pill(height)
-                        color: page.source === "modrinth"
-                            ? Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.22)
-                            : (modrinthMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
-                        border.width: page.source === "modrinth" ? 1 : 0
-                        border.color: page.source === "modrinth" ? "#1BD96A" : "transparent"
-
-                        Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+                    Item {
+                        id: mrBtn
+                        width: 40
+                        height: 32
+                        scale: mrMouse.pressed && !Theme.reduceMotion ? Theme.pressScale : 1.0
+                        Behavior on scale { NumberAnimation { duration: 100 } }
 
                         Shape {
                             anchors.centerIn: parent
                             width: 24
                             height: 24
-                            scale: 18 / 24
-                            preferredRendererType: Shape.CurveRenderer
+                            scale: 20 / 24
+                            preferredRendererType: Shape.GeometryRenderer
                             ShapePath {
                                 fillColor: page.source === "modrinth" ? "#1BD96A" : Qt.rgba(1, 1, 1, 0.45)
                                 strokeColor: "transparent"
@@ -275,7 +346,7 @@ Item {
                         }
 
                         MouseArea {
-                            id: modrinthMouse
+                            id: mrMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -289,24 +360,19 @@ Item {
                     }
 
                     // CurseForge Logo Button
-                    Rectangle {
-                        width: 44
-                        height: 30
-                        radius: Theme.pill(height)
-                        color: page.source === "curseforge"
-                            ? Qt.rgba(0xF1/255, 0x64/255, 0x36/255, 0.22)
-                            : (cfMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent")
-                        border.width: page.source === "curseforge" ? 1 : 0
-                        border.color: page.source === "curseforge" ? "#F16436" : "transparent"
-
-                        Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+                    Item {
+                        id: cfBtn
+                        width: 40
+                        height: 32
+                        scale: cfMouse.pressed && !Theme.reduceMotion ? Theme.pressScale : 1.0
+                        Behavior on scale { NumberAnimation { duration: 100 } }
 
                         Shape {
                             anchors.centerIn: parent
                             width: 24
                             height: 24
-                            scale: 18 / 24
-                            preferredRendererType: Shape.CurveRenderer
+                            scale: 20 / 24
+                            preferredRendererType: Shape.GeometryRenderer
                             ShapePath {
                                 fillColor: page.source === "curseforge" ? "#F16436" : Qt.rgba(1, 1, 1, 0.45)
                                 strokeColor: "transparent"
@@ -1024,8 +1090,9 @@ Item {
                         required property int index
 
                         width: cardsList.width
-                        height: 94
+                        height: 124
                         radius: 12
+                        clip: true
                         color: delegateMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainer
                         border.width: 1
                         border.color: page.isProjectSelected(modelData.id) ? Theme.primary : Theme.outlineVariant
@@ -1034,24 +1101,34 @@ Item {
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 14
+                            anchors.leftMargin: 16
+                            anchors.rightMargin: 16
+                            anchors.topMargin: 14
+                            anchors.bottomMargin: 14
                             spacing: 14
 
                             // 1. 64x64 Rounded Project Icon
-                            Rectangle {
-                                width: 64; height: 64
-                                radius: 10
-                                color: Theme.surfaceContainerHigh
-                                border.width: 1
-                                border.color: Theme.outlineVariant
-                                clip: true
+                            Item {
+                                width: 64
+                                height: 64
+                                Layout.preferredWidth: 64
+                                Layout.preferredHeight: 64
+                                Layout.alignment: Qt.AlignVCenter
 
-                                Image {
+                                RoundedImage {
+                                    id: cardProjectIcon
                                     anchors.fill: parent
                                     source: modelData.iconUrl || ""
-                                    asynchronous: true
+                                    radius: 12
                                     fillMode: Image.PreserveAspectCrop
-                                    visible: status === Image.Ready
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 12
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: Theme.outlineVariant
                                 }
 
                                 Icon {
@@ -1059,49 +1136,65 @@ Item {
                                     width: 28; height: 28
                                     path: page.contentType === "shader" ? Icons.brush : Icons.cube
                                     color: Theme.surfaceContentVariant
-                                    visible: !modelData.iconUrl || modelData.iconUrl.length === 0
+                                    visible: !modelData.iconUrl || modelData.iconUrl.length === 0 || cardProjectIcon.status !== Image.Ready
                                 }
                             }
 
                             // 2. Middle Info: Title, Author, Description, Badges
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                spacing: 4
+                                Layout.fillHeight: true
+                                spacing: 0
 
                                 // Title & Author
                                 Row {
                                     spacing: 8
+
                                     Txt {
                                         role: "body"
                                         text: modelData.title || ""
                                         font.weight: Font.DemiBold
+                                        font.pixelSize: 15
                                     }
+
                                     Txt {
+                                        anchors.verticalCenter: parent.verticalCenter
                                         role: "bodySmall"
                                         muted: true
                                         text: "by " + (modelData.author || "Unknown")
+                                        font.pixelSize: 13
                                     }
                                 }
 
-                                // 2-line Description snippet
+                                Item { Layout.preferredHeight: 4 }
+
+                                // 2-line Description snippet using Figtree UI font
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.description || ""
                                     color: Theme.surfaceContentVariant
-                                    font.pixelSize: 12
+                                    font.family: Theme.fontUi
+                                    font.pixelSize: 13
+                                    lineHeight: 1.25
                                     maximumLineCount: 2
                                     wrapMode: Text.Wrap
                                     elide: Text.ElideRight
                                 }
 
-                                // Badges row: Environment, Categories, Loaders
-                                Row {
+                                Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
+
+                                // Badges: Flow layout bounded to width so it never overflows
+                                Flow {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 22
+                                    height: 22
                                     spacing: 6
+                                    clip: true
 
                                     // Environment badge
                                     Rectangle {
                                         visible: modelData.environment && modelData.environment.length > 0
-                                        implicitHeight: 20
+                                        implicitHeight: 22
                                         implicitWidth: envTxt.implicitWidth + 12
                                         radius: Theme.pill(height)
                                         color: Qt.rgba(1, 1, 1, 0.06)
@@ -1120,12 +1213,12 @@ Item {
                                         }
                                     }
 
-                                    // Categories (up to 2)
+                                    // Primary Category (1)
                                     Repeater {
-                                        model: (modelData.categories || []).slice(0, 2)
+                                        model: (modelData.categories || []).slice(0, 1)
                                         Rectangle {
                                             required property var modelData
-                                            implicitHeight: 20
+                                            implicitHeight: 22
                                             implicitWidth: catBadgeTxt.implicitWidth + 12
                                             radius: Theme.pill(height)
                                             color: Qt.rgba(1, 1, 1, 0.06)
@@ -1140,12 +1233,12 @@ Item {
                                         }
                                     }
 
-                                    // Loaders (up to 3)
+                                    // Loaders (up to 2)
                                     Repeater {
-                                        model: (modelData.loaders || []).slice(0, 3)
+                                        model: (modelData.loaders || []).slice(0, 2)
                                         Rectangle {
                                             required property var modelData
-                                            implicitHeight: 20
+                                            implicitHeight: 22
                                             implicitWidth: loaderBadgeTxt.implicitWidth + 12
                                             radius: Theme.pill(height)
                                             color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.12)
@@ -1159,19 +1252,36 @@ Item {
                                             }
                                         }
                                     }
+
+                                    // More loaders count if > 2
+                                    Rectangle {
+                                        visible: (modelData.loaders || []).length > 2
+                                        implicitHeight: 22
+                                        implicitWidth: moreLoadersTxt.implicitWidth + 10
+                                        radius: Theme.pill(height)
+                                        color: Qt.rgba(1, 1, 1, 0.06)
+
+                                        Txt {
+                                            id: moreLoadersTxt
+                                            anchors.centerIn: parent
+                                            role: "caption"
+                                            text: "+" + ((modelData.loaders || []).length - 2)
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
                                 }
                             }
 
                             // 3. Right Stats & Selection Action
                             ColumnLayout {
-                                Layout.preferredWidth: 150
-                                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                                spacing: 8
+                                Layout.preferredWidth: 154
+                                Layout.fillHeight: true
+                                spacing: 0
 
-                                // Stats: Downloads, Likes, Updated Time
+                                // Stats: Downloads & Likes (heart icon like Modrinth)
                                 Row {
                                     Layout.alignment: Qt.AlignRight
-                                    spacing: 12
+                                    spacing: 10
 
                                     // Downloads
                                     Row {
@@ -1188,12 +1298,12 @@ Item {
                                         }
                                     }
 
-                                    // Likes / Follows
+                                    // Likes / Follows (Heart like Modrinth)
                                     Row {
                                         spacing: 4
                                         Icon {
                                             width: 12; height: 12
-                                            path: Icons.star
+                                            path: Icons.heart
                                             color: Theme.surfaceContentVariant
                                         }
                                         Txt {
@@ -1204,24 +1314,37 @@ Item {
                                     }
                                 }
 
-                                // Updated time
-                                Txt {
-                                    Layout.alignment: Qt.AlignRight
-                                    role: "caption"
-                                    muted: true
-                                    text: page.formatRelativeTime(modelData.dateModified)
-                                }
+                                Item { Layout.preferredHeight: 3 }
 
-                                // Selection / Install Action Button
+                                // Updated time with clock icon like Modrinth
                                 Row {
                                     Layout.alignment: Qt.AlignRight
-                                    spacing: 8
+                                    spacing: 4
+                                    Icon {
+                                        width: 11; height: 11
+                                        path: Icons.clock
+                                        color: Theme.surfaceContentVariant
+                                        opacity: 0.7
+                                    }
+                                    Txt {
+                                        role: "caption"
+                                        muted: true
+                                        text: page.formatRelativeTime(modelData.dateModified)
+                                    }
+                                }
+
+                                Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
+
+                                // Selection / Install Action Button Row
+                                Row {
+                                    Layout.alignment: Qt.AlignRight
+                                    spacing: 6
 
                                     // Installed tag if already present in selected instance
                                     Rectangle {
                                         visible: modelData.isInstalled || false
-                                        implicitHeight: 28
-                                        implicitWidth: 70
+                                        implicitHeight: 26
+                                        implicitWidth: 64
                                         radius: Theme.pill(height)
                                         color: Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.15)
                                         border.width: 1
@@ -1238,8 +1361,8 @@ Item {
                                     // Select Toggle Button
                                     Rectangle {
                                         readonly property bool selected: page.isProjectSelected(modelData.id)
-                                        implicitHeight: 28
-                                        implicitWidth: selBtnRow.implicitWidth + 18
+                                        implicitHeight: 26
+                                        implicitWidth: selBtnRow.implicitWidth + 16
                                         radius: Theme.pill(height)
                                         color: selected
                                             ? Theme.primary
@@ -1252,10 +1375,10 @@ Item {
                                         Row {
                                             id: selBtnRow
                                             anchors.centerIn: parent
-                                            spacing: 6
+                                            spacing: 5
 
                                             Icon {
-                                                width: 12; height: 12
+                                                width: 11; height: 11
                                                 path: parent.parent.selected ? Icons.mark : Icons.plus
                                                 color: parent.parent.selected ? Theme.primaryContent : Theme.surfaceContent
                                             }
@@ -1286,7 +1409,7 @@ Item {
                             propagateComposedEvents: true
                             onClicked: (mouse) => {
                                 // Clicking empty area on card toggles selection
-                                if (mouse.x < cardDelegate.width - 160) {
+                                if (mouse.x < cardDelegate.width - 180) {
                                     page.toggleSelectProject(modelData)
                                 }
                             }
@@ -1386,32 +1509,61 @@ Item {
                 }
             }
 
-            // Mini Avatars Preview of selected items
+            // Mini Avatars Preview of selected items (up to 5 circles: 4 normal, 5th with dark overlay and + if >5 selected)
             Row {
                 spacing: -6
                 Repeater {
-                    model: page.selectedProjects.slice(0, 4)
-                    Rectangle {
+                    model: page.selectedProjects.slice(0, 5)
+                    Item {
                         required property var modelData
+                        required property int index
                         width: 28; height: 28
-                        radius: 14
-                        color: Theme.surfaceContainerHigh
-                        border.width: 1
-                        border.color: Theme.surface
 
-                        Image {
+                        // Solid circular background so transparent icons do not show overlapping avatars
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            color: Theme.surfaceContainerHighest
+                        }
+
+                        RoundedImage {
+                            id: dockProjectIcon
                             anchors.fill: parent
                             source: modelData.iconUrl || ""
-                            asynchronous: true
+                            radius: 14
                             fillMode: Image.PreserveAspectCrop
-                            visible: status === Image.Ready
                         }
+
+                        // Circular border
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Theme.surface
+                        }
+
                         Icon {
                             anchors.centerIn: parent
                             width: 14; height: 14
                             path: Icons.cube
                             color: Theme.surfaceContentVariant
-                            visible: !modelData.iconUrl || modelData.iconUrl.length === 0
+                            visible: !modelData.iconUrl || modelData.iconUrl.length === 0 || dockProjectIcon.status !== Image.Ready
+                        }
+
+                        // Dark overlay and + symbol on the 5th circle when more than 5 mods selected
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 14
+                            color: Qt.rgba(0, 0, 0, 0.62)
+                            visible: index === 4 && page.selectedProjects.length > 5
+
+                            Icon {
+                                anchors.centerIn: parent
+                                width: 12; height: 12
+                                path: Icons.plus
+                                color: "#FFFFFF"
+                            }
                         }
                     }
                 }
@@ -1784,25 +1936,22 @@ Item {
                                 }
 
                                 // Project Icon
-                                Rectangle {
+                                Item {
                                     width: 28; height: 28
-                                    radius: 6
-                                    color: Theme.surfaceContainer
-                                    clip: true
 
-                                    Image {
+                                    RoundedImage {
+                                        id: modalProjectIcon
                                         anchors.fill: parent
-                                        source: modelData.project_icon || ""
-                                        asynchronous: true
+                                        source: modelData.projectIcon || modelData.project_icon || ""
+                                        radius: 6
                                         fillMode: Image.PreserveAspectCrop
-                                        visible: status === Image.Ready
                                     }
                                     Icon {
                                         anchors.centerIn: parent
                                         width: 14; height: 14
                                         path: Icons.cube
                                         color: Theme.surfaceContentVariant
-                                        visible: !modelData.project_icon || modelData.project_icon.length === 0
+                                        visible: !(modelData.projectIcon || modelData.project_icon) || modalProjectIcon.status !== Image.Ready
                                     }
                                 }
 

@@ -7,13 +7,117 @@ pub mod modrinth;
 pub mod types;
 
 use anyhow::Result;
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
 use types::{ExploreSearchQuery, SearchPageResult, VersionFileItem};
+
+struct CacheEntry {
+    result: SearchPageResult,
+    inserted_at: Instant,
+}
+
+static SEARCH_CACHE: OnceLock<RwLock<HashMap<String, CacheEntry>>> = OnceLock::new();
+
+fn get_search_cache() -> &'static RwLock<HashMap<String, CacheEntry>> {
+    SEARCH_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
 
 /// Search either Modrinth or CurseForge based on the query parameter
 pub async fn search_content(query: ExploreSearchQuery) -> Result<SearchPageResult> {
-    let mut result = match query.source.to_lowercase().as_str() {
-        "curseforge" => curseforge::search(&query).await?,
-        _ => modrinth::search(&query).await?,
+    let cache_key = format!(
+        "{}:{}:{}:{}:{}:{}:{}:{}",
+        query.source.to_lowercase(),
+        query.content_type.to_lowercase(),
+        query.query.trim().to_lowercase(),
+        query.sort.to_lowercase(),
+        query.page,
+        query.page_size,
+        query.game_version.as_deref().unwrap_or(""),
+        query.loader.as_deref().unwrap_or(""),
+    );
+
+    let cached_opt = {
+        let cache = get_search_cache().read().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = cache.get(&cache_key) {
+            if entry.inserted_at.elapsed() < Duration::from_secs(300) {
+                Some(entry.result.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+
+    let mut result = match cached_opt {
+        Some(res) => res,
+        None => {
+            let fetched = match query.source.to_lowercase().as_str() {
+                "curseforge" => curseforge::search(&query).await?,
+                _ => modrinth::search(&query).await?,
+            };
+
+            if let Ok(mut cache) = get_search_cache().write() {
+                if cache.len() > 250 {
+                    cache.retain(|_, v| v.inserted_at.elapsed() < Duration::from_secs(300));
+                }
+                cache.insert(
+                    cache_key,
+                    CacheEntry {
+                        result: fetched.clone(),
+                        inserted_at: Instant::now(),
+                    },
+                );
+            }
+
+            // Background pre-fetch alternative source on initial query
+            if query.page == 1 && query.query.trim().is_empty() {
+                let other_source = if query.source.eq_ignore_ascii_case("modrinth") {
+                    "curseforge"
+                } else {
+                    "modrinth"
+                };
+                let mut alt_query = query.clone();
+                alt_query.source = other_source.to_string();
+                let alt_key = format!(
+                    "{}:{}:{}:{}:{}:{}:{}:{}",
+                    alt_query.source.to_lowercase(),
+                    alt_query.content_type.to_lowercase(),
+                    alt_query.query.trim().to_lowercase(),
+                    alt_query.sort.to_lowercase(),
+                    alt_query.page,
+                    alt_query.page_size,
+                    alt_query.game_version.as_deref().unwrap_or(""),
+                    alt_query.loader.as_deref().unwrap_or(""),
+                );
+                tokio::spawn(async move {
+                    let exists = {
+                        let cache = get_search_cache().read().unwrap_or_else(|e| e.into_inner());
+                        cache.contains_key(&alt_key)
+                    };
+                    if !exists {
+                        let res = match other_source {
+                            "curseforge" => curseforge::search(&alt_query).await,
+                            _ => modrinth::search(&alt_query).await,
+                        };
+                        if let Ok(alt_res) = res {
+                            if let Ok(mut cache) = get_search_cache().write() {
+                                cache.insert(
+                                    alt_key,
+                                    CacheEntry {
+                                        result: alt_res,
+                                        inserted_at: Instant::now(),
+                                    },
+                                );
+                            }
+                        }
+                    }
+                });
+            }
+
+            fetched
+        }
     };
 
     // If target instance provided, check installed state for items

@@ -13,21 +13,27 @@ pub const CURSEFORGE_API_KEY: &str =
     "$2a$10$6utA1UNSmFPrE/Lh7b7ndeeGmiOkjKNY8kpFB0fsmE/d42ZAfFgCe";
 pub const CURSEFORGE_GAME_ID: u32 = 432;
 
-fn build_client() -> reqwest::Client {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        USER_AGENT,
-        HeaderValue::from_static("ARC/Nectar-Minecraft-Launcher/0.1.0"),
-    );
-    headers.insert(
-        "x-api-key",
-        HeaderValue::from_static(CURSEFORGE_API_KEY),
-    );
-    reqwest::Client::builder()
-        .default_headers(headers)
-        .timeout(Duration::from_secs(12))
-        .build()
-        .unwrap_or_default()
+fn get_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            USER_AGENT,
+            HeaderValue::from_static("ARC/Nectar-Minecraft-Launcher/0.1.0"),
+        );
+        headers.insert(
+            "x-api-key",
+            HeaderValue::from_static(CURSEFORGE_API_KEY),
+        );
+        reqwest::Client::builder()
+            .default_headers(headers)
+            .tcp_keepalive(Duration::from_secs(60))
+            .pool_idle_timeout(Duration::from_secs(120))
+            .pool_max_idle_per_host(10)
+            .timeout(Duration::from_secs(12))
+            .build()
+            .unwrap_or_default()
+    })
 }
 
 #[derive(Deserialize)]
@@ -123,7 +129,7 @@ fn cf_loader_id(loader: &str) -> Option<u32> {
 }
 
 pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
-    let client = build_client();
+    let client = get_client();
     let limit = query.page_size.clamp(1, 50);
     let index = (query.page.saturating_sub(1) as u64) * (limit as u64);
 
@@ -227,6 +233,7 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
     let has_more = index + (limit as u64) < total;
 
     Ok(SearchPageResult {
+        source: "curseforge".to_string(),
         items,
         total,
         page: query.page,
@@ -241,7 +248,7 @@ pub async fn get_project_versions(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> Result<Vec<CfFile>> {
-    let client = build_client();
+    let client = get_client();
     let url = format!("{CURSEFORGE_API_URL}/mods/{mod_id}/files");
 
     let mut req = client.get(&url);
@@ -268,7 +275,7 @@ pub async fn resolve_dependencies(
     mc_version: Option<&str>,
     loader: Option<&str>,
 ) -> Result<Vec<VersionFileItem>> {
-    let client = build_client();
+    let client = get_client();
     let url = format!("{CURSEFORGE_API_URL}/mods/{mod_id}/files/{file_id}");
     let res = client.get(&url).send().await?.json::<serde_json::Value>().await?;
 
