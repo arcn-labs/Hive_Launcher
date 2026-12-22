@@ -63,6 +63,8 @@ Item {
             }
             if (currentInstance.loader && currentInstance.loader !== "vanilla") {
                 selectedLoader = currentInstance.loader
+            } else {
+                selectedLoader = ""
             }
         }
         triggerSearch(true)
@@ -138,9 +140,24 @@ Item {
 
     // Client-side cache to make tab/source switching instant: key -> { items, total, hasMore }
     property var contentCache: ({})
+    property int activeRequestId: 0
 
-    function getCacheKey(src, type, query, sort, pg, ver, ldr, cat, inst) {
-        return (src || "") + "|" + (type || "") + "|" + (query || "").trim() + "|" + (sort || "") + "|" + (pg || 1) + "|" + (ver || "") + "|" + (ldr || "") + "|" + (cat || "") + "|" + (inst || "")
+    function supportsModLoader(type) {
+        return type === "mod" || type === "modpack"
+    }
+
+    function effectiveLoaderForType(type, ldr) {
+        if (!supportsModLoader(type)) return ""
+        if (!ldr || ldr === "all" || ldr === "vanilla") return ""
+        return ldr.toLowerCase()
+    }
+
+    function getCacheKey(src, type, query, sort, pg, ver, ldr, cat) {
+        var normType = (type || "mod").toLowerCase()
+        var effLdr = effectiveLoaderForType(normType, ldr)
+        var normVer = (ver && ver !== "all") ? ver : ""
+        var normCat = (cat && cat !== "all") ? cat.toLowerCase() : ""
+        return (src || "").toLowerCase() + "|" + normType + "|" + (query || "").trim().toLowerCase() + "|" + (sort || "").toLowerCase() + "|" + (pg || 1) + "|" + pageSize + "|" + normVer + "|" + effLdr + "|" + normCat
     }
 
     onSourceChanged: {
@@ -152,12 +169,50 @@ Item {
     }
 
     // ----------------------------------------------------
+    // Project Detail Page State (Roadmap Items #1 & #2)
+    // ----------------------------------------------------
+    property var activeDetailProject: null
+    property var fullDetail: null
+    property bool detailLoading: false
+    property int detailTab: 0 // 0: Description, 1: Versions, 2: Gallery
+    property string galleryViewerUrl: ""
+    readonly property bool inProjectDetail: activeDetailProject !== null
+
+    function openProjectDetail(project) {
+        activeDetailProject = project
+        detailTab = 0
+        fullDetail = null
+        detailLoading = true
+        galleryViewerUrl = ""
+        AppController.fetchProjectDetail(project.source || page.source, project.id)
+    }
+
+    function closeProjectDetail() {
+        if (galleryViewerUrl.length > 0) {
+            galleryViewerUrl = ""
+            return
+        }
+        activeDetailProject = null
+        fullDetail = null
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: page.activeDetailProject !== null
+        onActivated: page.closeProjectDetail()
+    }
+
+    // ----------------------------------------------------
     // Search Execution
     // ----------------------------------------------------
     function triggerSearch(resetPage) {
         if (resetPage) currentPage = 1
 
-        var key = getCacheKey(source, contentType, searchQuery, sortBy, currentPage, selectedVersion, selectedLoader, selectedCategory, selectedInstanceId)
+        var reqId = page.activeRequestId + 1
+        page.activeRequestId = reqId
+
+        var effLoader = effectiveLoaderForType(contentType, selectedLoader)
+        var key = getCacheKey(source, contentType, searchQuery, sortBy, currentPage, selectedVersion, effLoader, selectedCategory)
 
         // Instant visual switch if already cached:
         if (contentCache[key]) {
@@ -167,6 +222,9 @@ Item {
             page.hasMore = cached.hasMore || false
             page.loading = false
         } else {
+            page.searchResults = []
+            page.totalResults = 0
+            page.hasMore = false
             page.loading = true
         }
 
@@ -179,8 +237,9 @@ Item {
             pageSize: pageSize,
             instanceId: selectedInstanceId.length > 0 ? selectedInstanceId : null,
             gameVersion: selectedVersion.length > 0 ? selectedVersion : null,
-            loader: selectedLoader.length > 0 ? selectedLoader : null,
-            category: selectedCategory.length > 0 ? selectedCategory : null
+            loader: effLoader.length > 0 ? effLoader : null,
+            category: selectedCategory.length > 0 ? selectedCategory : null,
+            requestId: reqId
         }
 
         AppController.searchContent(JSON.stringify(q))
@@ -199,8 +258,9 @@ Item {
         target: AppController
 
         function onContentSearchFinished(success, resultsJson) {
-            page.loading = false
             if (!success) {
+                page.loading = false
+                console.warn("Explore search failed:", resultsJson)
                 if (!page.searchResults || page.searchResults.length === 0) {
                     page.searchResults = []
                     page.totalResults = 0
@@ -211,24 +271,32 @@ Item {
             try {
                 var data = JSON.parse(resultsJson)
                 var resultSource = (data.source && data.source.length > 0) ? data.source : page.source
+                var resultReqId = data.requestId || 0
+                var cacheKey = (data.cacheKey && data.cacheKey.length > 0)
+                    ? data.cacheKey
+                    : getCacheKey(resultSource, data.contentType || page.contentType, page.searchQuery, page.sortBy, data.page || page.currentPage, page.selectedVersion, page.selectedLoader, page.selectedCategory)
 
-                // Store in client cache
-                var key = getCacheKey(resultSource, page.contentType, page.searchQuery, page.sortBy, page.currentPage, page.selectedVersion, page.selectedLoader, page.selectedCategory, page.selectedInstanceId)
+                // Always store under the response's OWN cache key (never current UI state)
                 var nextCache = Object.assign({}, page.contentCache)
-                nextCache[key] = {
+                nextCache[cacheKey] = {
                     items: data.items || [],
                     total: data.total || 0,
                     hasMore: data.hasMore || false
                 }
                 page.contentCache = nextCache
 
-                // Only apply directly to view if source still matches the active source
+                // Ignore stale out-of-order responses so fast tab/source switching never flashes wrong items
+                if (resultReqId !== 0 && resultReqId !== page.activeRequestId) {
+                    return
+                }
                 if (resultSource === page.source) {
+                    page.loading = false
                     page.searchResults = data.items || []
                     page.totalResults = data.total || 0
                     page.hasMore = data.hasMore || false
                 }
             } catch(e) {
+                page.loading = false
                 console.warn("Failed to parse explore search results:", e)
                 if (!page.searchResults || page.searchResults.length === 0) {
                     page.searchResults = []
@@ -246,6 +314,20 @@ Item {
                 reviewModal.errorMessage = message
             }
         }
+
+        function onProjectDetailFetched(success, detailJson) {
+            page.detailLoading = false
+            if (!success) {
+                console.warn("Failed to fetch project detail:", detailJson)
+                return
+            }
+            try {
+                var data = JSON.parse(detailJson)
+                page.fullDetail = data
+            } catch(e) {
+                console.warn("Failed to parse project detail JSON:", e)
+            }
+        }
     }
 
     Component.onCompleted: {
@@ -253,12 +335,14 @@ Item {
     }
 
     // ----------------------------------------------------
-    // Layout Structure
+    // Layout Structure: Main Catalog Feed
     // ----------------------------------------------------
     ColumnLayout {
+        id: catalogLayout
         anchors.fill: parent
         anchors.margins: Theme.contentPadding
         spacing: 14
+        visible: page.activeDetailProject === null
 
         // Top Navigation & Action Header
         RowLayout {
@@ -1099,6 +1183,17 @@ Item {
 
                         Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
 
+                        // Background Click: Opens Project Detail Page (Roadmap Item #1)
+                        MouseArea {
+                            id: delegateMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                page.openProjectDetail(modelData)
+                            }
+                        }
+
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 16
@@ -1395,22 +1490,12 @@ Item {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: page.toggleSelectProject(modelData)
+                                            onClicked: (mouse) => {
+                                                mouse.accepted = true
+                                                page.toggleSelectProject(modelData)
+                                            }
                                         }
                                     }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: delegateMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            propagateComposedEvents: true
-                            onClicked: (mouse) => {
-                                // Clicking empty area on card toggles selection
-                                if (mouse.x < cardDelegate.width - 180) {
-                                    page.toggleSelectProject(modelData)
                                 }
                             }
                         }
@@ -1454,6 +1539,790 @@ Item {
 
                     Item { Layout.fillWidth: true }
                 }
+            }
+        }
+    }
+
+    // ====================================================
+    // PROJECT DETAIL VIEW (Opened on Card Click - Roadmap Item #1)
+    // ====================================================
+    ColumnLayout {
+        id: projectDetailView
+        anchors.fill: parent
+        anchors.margins: Theme.contentPadding
+        spacing: 16
+        visible: page.activeDetailProject !== null
+
+        // Top Navigation Bar
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
+            // Back to Explore Button
+            Rectangle {
+                implicitHeight: 36
+                implicitWidth: backBtnRow.implicitWidth + 24
+                radius: Theme.radiusSm
+                color: backMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                border.width: 1
+                border.color: Theme.outlineVariant
+
+                Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                Row {
+                    id: backBtnRow
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14
+                        path: Icons.back
+                        color: Theme.surfaceContent
+                    }
+
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "bodySmall"
+                        font.weight: Font.DemiBold
+                        text: qsTr("Back to Explore")
+                        color: Theme.surfaceContent
+                    }
+                }
+
+                MouseArea {
+                    id: backMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.closeProjectDetail()
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            // Source Badge (Modrinth or CurseForge)
+            Rectangle {
+                implicitHeight: 28
+                implicitWidth: sourceBadgeRow.implicitWidth + 18
+                radius: Theme.pill(height)
+                color: Theme.surfaceContainerHigh
+                border.width: 1
+                border.color: Theme.outlineVariant
+
+                Row {
+                    id: sourceBadgeRow
+                    anchors.centerIn: parent
+                    spacing: 6
+
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14
+                        path: (page.activeDetailProject && page.activeDetailProject.source === "curseforge") ? Icons.curseforge : Icons.modrinth
+                        color: (page.activeDetailProject && page.activeDetailProject.source === "curseforge") ? "#F16436" : "#1BD96A"
+                    }
+
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "caption"
+                        font.weight: Font.DemiBold
+                        text: (page.activeDetailProject && page.activeDetailProject.source === "curseforge") ? "CurseForge" : "Modrinth"
+                        color: Theme.surfaceContent
+                    }
+                }
+            }
+        }
+
+        // Hero Card
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: heroLayout.implicitHeight + 36
+            radius: Theme.radiusMd
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+
+            RowLayout {
+                id: heroLayout
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 18
+
+                // Project Icon
+                Item {
+                    width: 76; height: 76
+                    Layout.preferredWidth: 76; Layout.preferredHeight: 76
+                    Layout.alignment: Qt.AlignTop
+
+                    RoundedImage {
+                        id: detailHeroIcon
+                        anchors.fill: parent
+                        source: page.activeDetailProject ? (page.activeDetailProject.iconUrl || "") : ""
+                        radius: 16
+                        fillMode: Image.PreserveAspectCrop
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 16
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.outlineVariant
+                    }
+
+                    Icon {
+                        anchors.centerIn: parent
+                        width: 32; height: 32
+                        path: page.contentType === "shader" ? Icons.brush : Icons.cube
+                        color: Theme.surfaceContentVariant
+                        visible: !page.activeDetailProject || !page.activeDetailProject.iconUrl || detailHeroIcon.status !== Image.Ready
+                    }
+                }
+
+                // Middle Info
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Row {
+                        spacing: 8
+                        Txt {
+                            role: "headline"
+                            font.weight: Font.Bold
+                            text: page.activeDetailProject ? (page.activeDetailProject.title || "") : ""
+                        }
+                    }
+
+                    Row {
+                        spacing: 6
+                        Txt {
+                            role: "bodySmall"
+                            muted: true
+                            text: qsTr("by")
+                        }
+                        Txt {
+                            role: "bodySmall"
+                            font.weight: Font.Medium
+                            color: Theme.primary
+                            text: page.activeDetailProject ? (page.activeDetailProject.author || "") : ""
+                        }
+                    }
+
+                    Txt {
+                        Layout.fillWidth: true
+                        role: "bodySmall"
+                        wrapMode: Text.WordWrap
+                        text: page.activeDetailProject ? (page.activeDetailProject.description || "") : ""
+                        color: Theme.surfaceContentVariant
+                    }
+
+                    // Metadata row: Downloads, Likes, Updated
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+
+                        // Downloads
+                        Row {
+                            spacing: 5
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 13; height: 13
+                                path: Icons.arrowDown
+                                color: Theme.surfaceContentVariant
+                            }
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                text: page.activeDetailProject ? page.formatCount(page.activeDetailProject.downloads) : "0"
+                                color: Theme.surfaceContentVariant
+                            }
+                        }
+
+                        // Follows / Stars
+                        Row {
+                            spacing: 5
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 13; height: 13
+                                path: Icons.heart
+                                color: Theme.surfaceContentVariant
+                            }
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                text: page.activeDetailProject ? page.formatCount(page.activeDetailProject.follows) : "0"
+                                color: Theme.surfaceContentVariant
+                            }
+                        }
+
+                        // Updated
+                        Row {
+                            spacing: 5
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 12; height: 12
+                                path: Icons.clock
+                                color: Theme.surfaceContentVariant
+                            }
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "caption"
+                                muted: true
+                                text: page.activeDetailProject ? page.formatRelativeTime(page.activeDetailProject.dateModified) : ""
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+
+                // Action Column (Select Toggle)
+                ColumnLayout {
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 8
+
+                    Rectangle {
+                        readonly property bool isSel: page.activeDetailProject ? page.isProjectSelected(page.activeDetailProject.id) : false
+                        implicitHeight: 38
+                        implicitWidth: detailSelRow.implicitWidth + 24
+                        radius: Theme.pill(height)
+                        color: isSel ? Theme.primary : (detailSelMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh)
+                        border.width: isSel ? 0 : 1
+                        border.color: Theme.outlineVariant
+
+                        Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                        Row {
+                            id: detailSelRow
+                            anchors.centerIn: parent
+                            spacing: 8
+
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 14; height: 14
+                                path: parent.parent.isSel ? Icons.mark : Icons.plus
+                                color: parent.parent.isSel ? Theme.primaryContent : Theme.surfaceContent
+                            }
+
+                            Txt {
+                                anchors.verticalCenter: parent.verticalCenter
+                                role: "bodySmall"
+                                font.weight: Font.DemiBold
+                                text: parent.parent.isSel ? qsTr("Selected") : qsTr("Select for Install")
+                                color: parent.parent.isSel ? Theme.primaryContent : Theme.surfaceContent
+                            }
+                        }
+
+                        MouseArea {
+                            id: detailSelMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (page.activeDetailProject) {
+                                    page.toggleSelectProject(page.activeDetailProject)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Detail Tab Bar (Modrinth-Style: Description, Versions, Gallery)
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            // Tab 0: Description
+            Rectangle {
+                implicitHeight: 34
+                implicitWidth: descTabRow.implicitWidth + 24
+                radius: Theme.pill(height)
+                color: page.detailTab === 0
+                    ? Theme.surfaceContainerHighest
+                    : (descTabMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
+                border.width: page.detailTab === 0 ? 1 : 0
+                border.color: Theme.outlineVariant
+
+                Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                Row {
+                    id: descTabRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14
+                        path: Icons.fileText
+                        color: page.detailTab === 0 ? Theme.primary : Theme.surfaceContentVariant
+                    }
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "bodySmall"
+                        font.weight: page.detailTab === 0 ? Font.DemiBold : Font.Normal
+                        text: qsTr("Description")
+                        color: page.detailTab === 0 ? Theme.surfaceContent : Theme.surfaceContentVariant
+                    }
+                }
+
+                MouseArea {
+                    id: descTabMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.detailTab = 0
+                }
+            }
+
+            // Tab 1: Versions
+            Rectangle {
+                implicitHeight: 34
+                implicitWidth: versTabRow.implicitWidth + 24
+                radius: Theme.pill(height)
+                color: page.detailTab === 1
+                    ? Theme.surfaceContainerHighest
+                    : (versTabMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
+                border.width: page.detailTab === 1 ? 1 : 0
+                border.color: Theme.outlineVariant
+
+                Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                Row {
+                    id: versTabRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14
+                        path: Icons.cube
+                        color: page.detailTab === 1 ? Theme.primary : Theme.surfaceContentVariant
+                    }
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "bodySmall"
+                        font.weight: page.detailTab === 1 ? Font.DemiBold : Font.Normal
+                        text: {
+                            var count = (page.fullDetail && page.fullDetail.versions) ? page.fullDetail.versions.length : 0
+                            return count > 0 ? qsTr("Versions (%1)").arg(count) : qsTr("Versions")
+                        }
+                        color: page.detailTab === 1 ? Theme.surfaceContent : Theme.surfaceContentVariant
+                    }
+                }
+
+                MouseArea {
+                    id: versTabMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.detailTab = 1
+                }
+            }
+
+            // Tab 2: Gallery
+            Rectangle {
+                visible: (page.fullDetail && page.fullDetail.gallery && page.fullDetail.gallery.length > 0) || false
+                implicitHeight: 34
+                implicitWidth: galTabRow.implicitWidth + 24
+                radius: Theme.pill(height)
+                color: page.detailTab === 2
+                    ? Theme.surfaceContainerHighest
+                    : (galTabMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
+                border.width: page.detailTab === 2 ? 1 : 0
+                border.color: Theme.outlineVariant
+
+                Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                Row {
+                    id: galTabRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 14; height: 14
+                        path: Icons.brush
+                        color: page.detailTab === 2 ? Theme.primary : Theme.surfaceContentVariant
+                    }
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "bodySmall"
+                        font.weight: page.detailTab === 2 ? Font.DemiBold : Font.Normal
+                        text: {
+                            var count = (page.fullDetail && page.fullDetail.gallery) ? page.fullDetail.gallery.length : 0
+                            return count > 0 ? qsTr("Gallery (%1)").arg(count) : qsTr("Gallery")
+                        }
+                        color: page.detailTab === 2 ? Theme.surfaceContent : Theme.surfaceContentVariant
+                    }
+                }
+
+                MouseArea {
+                    id: galTabMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.detailTab = 2
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+
+        // Tab Content Container
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: Theme.radiusMd
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+            clip: true
+
+            // Loading Spinner
+            Column {
+                anchors.centerIn: parent
+                spacing: 12
+                visible: page.detailLoading
+
+                Spinner {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
+                Txt {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    role: "bodySmall"
+                    muted: true
+                    text: qsTr("Loading project details…")
+                }
+            }
+
+            // ------------------------------------------------
+            // View 0: Markdown Description (Modrinth / CurseForge)
+            // ------------------------------------------------
+            Flickable {
+                id: descFlick
+                anchors.fill: parent
+                anchors.margins: 20
+                visible: page.detailTab === 0 && !page.detailLoading
+                contentWidth: width
+                contentHeight: descText.implicitHeight + 40
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                Text {
+                    id: descText
+                    width: parent.width - 16
+                    textFormat: Text.RichText
+                    text: (page.fullDetail && page.fullDetail.body && page.fullDetail.body.length > 0)
+                        ? page.fullDetail.body
+                        : (page.activeDetailProject ? ("<p>" + page.activeDetailProject.description + "</p>") : "")
+                    color: Theme.surfaceContent
+                    wrapMode: Text.WordWrap
+                    font.family: Theme.fontUi
+                    font.pixelSize: 14
+                    lineHeight: 1.45
+                    onLinkActivated: function(link) {
+                        Qt.openUrlExternally(link)
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                    width: 6
+                    background: Item {}
+                    contentItem: Rectangle {
+                        implicitWidth: 6
+                        radius: 3
+                        color: parent.pressed ? Theme.primary : (parent.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.4))
+                    }
+                }
+            }
+
+            // ------------------------------------------------
+            // View 1: Versions List
+            // ------------------------------------------------
+            ListView {
+                id: versionsList
+                anchors.fill: parent
+                anchors.margins: 16
+                visible: page.detailTab === 1 && !page.detailLoading
+                clip: true
+                spacing: 10
+                boundsBehavior: Flickable.StopAtBounds
+                model: (page.fullDetail && page.fullDetail.versions) ? page.fullDetail.versions : []
+
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                    width: 6
+                    background: Item {}
+                    contentItem: Rectangle {
+                        implicitWidth: 6
+                        radius: 3
+                        color: parent.pressed ? Theme.primary : (parent.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.4))
+                    }
+                }
+
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+
+                    width: versionsList.width - 10
+                    implicitHeight: verRowLayout.implicitHeight + 20
+                    radius: Theme.radiusSm
+                    color: Theme.surfaceContainerHigh
+                    border.width: 1
+                    border.color: Theme.outlineVariant
+
+                    RowLayout {
+                        id: verRowLayout
+                        anchors.fill: parent
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        anchors.topMargin: 10
+                        anchors.bottomMargin: 10
+                        spacing: 14
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Row {
+                                spacing: 8
+                                Txt {
+                                    role: "bodySmall"
+                                    font.weight: Font.DemiBold
+                                    text: modelData.name || modelData.versionNumber || ""
+                                    color: Theme.surfaceContent
+                                }
+                                Txt {
+                                    role: "caption"
+                                    muted: true
+                                    text: modelData.versionNumber ? ("v" + modelData.versionNumber) : ""
+                                }
+                            }
+
+                            // Badges: Loaders & Game Versions
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                Repeater {
+                                    model: (modelData.loaders || []).slice(0, 3)
+                                    Rectangle {
+                                        implicitHeight: 20
+                                        implicitWidth: loaderTxt.implicitWidth + 12
+                                        radius: Theme.pill(height)
+                                        color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.12)
+                                        border.width: 1
+                                        border.color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.3)
+
+                                        Txt {
+                                            id: loaderTxt
+                                            anchors.centerIn: parent
+                                            role: "caption"
+                                            text: modelData
+                                            color: Theme.primary
+                                        }
+                                    }
+                                }
+
+                                Repeater {
+                                    model: (modelData.gameVersions || []).slice(0, 3)
+                                    Rectangle {
+                                        implicitHeight: 20
+                                        implicitWidth: gvTxt.implicitWidth + 12
+                                        radius: Theme.pill(height)
+                                        color: Qt.rgba(1, 1, 1, 0.06)
+
+                                        Txt {
+                                            id: gvTxt
+                                            anchors.centerIn: parent
+                                            role: "caption"
+                                            text: modelData
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right: File Size & Select Action
+                        ColumnLayout {
+                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                            spacing: 6
+
+                            Txt {
+                                Layout.alignment: Qt.AlignRight
+                                role: "caption"
+                                muted: true
+                                text: modelData.sizeBytes > 0 ? (Math.round(modelData.sizeBytes / 1024 / 1024 * 10) / 10 + " MB") : ""
+                            }
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignRight
+                                implicitHeight: 28
+                                implicitWidth: verSelTxt.implicitWidth + 18
+                                radius: Theme.pill(height)
+                                color: verSelHov.containsMouse ? Theme.primary : Theme.surfaceContainerHighest
+                                border.width: 1
+                                border.color: Theme.primary
+
+                                Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                                Txt {
+                                    id: verSelTxt
+                                    anchors.centerIn: parent
+                                    role: "caption"
+                                    font.weight: Font.DemiBold
+                                    text: qsTr("Select File")
+                                    color: verSelHov.containsMouse ? Theme.primaryContent : Theme.primary
+                                }
+
+                                MouseArea {
+                                    id: verSelHov
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (page.activeDetailProject) {
+                                            page.toggleSelectProject(page.activeDetailProject)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ------------------------------------------------
+            // View 2: Gallery Grid
+            // ------------------------------------------------
+            Flickable {
+                anchors.fill: parent
+                anchors.margins: 16
+                visible: page.detailTab === 2 && !page.detailLoading
+                clip: true
+                contentWidth: width
+                contentHeight: galleryFlow.implicitHeight + 40
+                boundsBehavior: Flickable.StopAtBounds
+
+                Flow {
+                    id: galleryFlow
+                    width: parent.width - 10
+                    spacing: 14
+
+                    Repeater {
+                        model: (page.fullDetail && page.fullDetail.gallery) ? page.fullDetail.gallery : []
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+
+                            width: Math.max(220, (galleryFlow.width - 28) / 3)
+                            height: 160
+                            radius: 10
+                            color: Theme.surfaceContainerHighest
+                            clip: true
+                            border.width: 1
+                            border.color: galHov.containsMouse ? Theme.primary : Theme.outlineVariant
+
+                            Behavior on border.color { ColorAnimation { duration: Theme.fadeFast } }
+
+                            RoundedImage {
+                                anchors.fill: parent
+                                source: modelData.url || ""
+                                radius: 10
+                                fillMode: Image.PreserveAspectCrop
+                            }
+
+                            // Dark caption gradient
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: 32
+                                color: Qt.rgba(0, 0, 0, 0.65)
+                                visible: (modelData.title && modelData.title.length > 0) || false
+
+                                Txt {
+                                    anchors.centerIn: parent
+                                    role: "caption"
+                                    elide: Text.ElideRight
+                                    text: modelData.title || ""
+                                    color: "#FFFFFF"
+                                }
+                            }
+
+                            MouseArea {
+                                id: galHov
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    page.galleryViewerUrl = modelData.url
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {
+                    policy: ScrollBar.AsNeeded
+                    width: 6
+                    background: Item {}
+                    contentItem: Rectangle {
+                        implicitWidth: 6
+                        radius: 3
+                        color: parent.pressed ? Theme.primary : (parent.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.4))
+                    }
+                }
+            }
+        }
+    }
+
+    // ====================================================
+    // LIGHTBOX SCREENSHOT VIEWER (Expand-to-Lightbox)
+    // ====================================================
+    Rectangle {
+        id: lightboxModal
+        anchors.fill: parent
+        z: 100
+        visible: page.galleryViewerUrl.length > 0
+        color: Qt.rgba(0, 0, 0, 0.88)
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: page.galleryViewerUrl = ""
+        }
+
+        Image {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 64, implicitWidth > 0 ? implicitWidth : parent.width)
+            height: Math.min(parent.height - 64, implicitHeight > 0 ? implicitHeight : parent.height)
+            source: page.galleryViewerUrl
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+        }
+
+        // Close button
+        Rectangle {
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 24
+            width: 36; height: 36
+            radius: 18
+            color: Qt.rgba(1, 1, 1, 0.15)
+
+            Icon {
+                anchors.centerIn: parent
+                width: 18; height: 18
+                path: Icons.close
+                color: "#FFFFFF"
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.galleryViewerUrl = ""
             }
         }
     }

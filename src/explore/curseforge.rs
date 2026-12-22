@@ -6,7 +6,10 @@ use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde::Deserialize;
 use std::time::Duration;
 
-use super::types::{ContentItem, ExploreSearchQuery, SearchPageResult, VersionFileItem};
+use super::types::{
+    ContentItem, ExploreSearchQuery, GalleryItem, ProjectDetail, ProjectVersionItem,
+    SearchPageResult, VersionFileItem,
+};
 
 pub const CURSEFORGE_API_URL: &str = "https://api.curseforge.com/v1";
 pub const CURSEFORGE_API_KEY: &str =
@@ -95,7 +98,25 @@ pub struct CfFile {
     pub file_length: u64,
     pub game_versions: Vec<String>,
     #[serde(default)]
+    pub file_date: Option<String>,
+    #[serde(default)]
     pub dependencies: Vec<CfDependency>,
+}
+
+fn extract_loaders_and_versions(raw_versions: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut loaders = Vec::new();
+    let mut gvs = Vec::new();
+    for gv in raw_versions {
+        let lower = gv.to_lowercase();
+        if lower == "fabric" || lower == "forge" || lower == "neoforge" || lower == "quilt" {
+            if !loaders.contains(gv) {
+                loaders.push(gv.clone());
+            }
+        } else if !gvs.contains(gv) {
+            gvs.push(gv.clone());
+        }
+    }
+    (loaders, gvs)
 }
 
 #[derive(Deserialize, Clone)]
@@ -133,13 +154,37 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
     let limit = query.page_size.clamp(1, 50);
     let index = (query.page.saturating_sub(1) as u64) * (limit as u64);
 
-    let class_id = cf_class_id(&query.content_type);
+    // CurseForge Core API enforces index + pageSize <= 10,000
+    if index >= 10_000 {
+        return Ok(SearchPageResult {
+            source: "curseforge".to_string(),
+            content_type: query.content_type.to_lowercase(),
+            request_id: query.request_id,
+            cache_key: String::new(),
+            items: Vec::new(),
+            total: 10_000,
+            page: query.page,
+            page_size: limit,
+            has_more: false,
+        });
+    }
+
+    let normalized_type = match query.content_type.to_lowercase().as_str() {
+        "mod" | "mods" => "mod",
+        "modpack" | "modpacks" => "modpack",
+        "resourcepack" | "resourcepacks" => "resourcepack",
+        "shader" | "shaders" => "shader",
+        "datapack" | "datapacks" => "datapack",
+        _ => "mod",
+    };
+
+    let class_id = cf_class_id(normalized_type);
     let sort_field = match query.sort.to_lowercase().as_str() {
         "downloads" => 6, // TotalDownloads
         "updated" => 3,   // LastUpdated
-        "newest" => 4,    // Name or DateCreated
+        "newest" => 11,   // ReleasedDate (4 was Name)
         "follows" => 2,   // Popularity
-        _ => 1,           // Featured
+        _ => 2,           // Popularity (matches CurseForge default high-signal ordering)
     };
 
     let mut req = client
@@ -164,16 +209,26 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
         }
     }
 
-    if let Some(l) = &query.loader {
-        if let Some(lid) = cf_loader_id(l) {
-            req = req.query(&[("modLoaderType", lid.to_string())]);
+    // modLoaderType ONLY applies to Mods (6) and Modpacks (4471).
+    // Sending it for Resource Packs (12), Shaders (6552), or Data Packs (6945) returns 0 results.
+    let supports_mod_loader = matches!(normalized_type, "mod" | "modpack");
+    if supports_mod_loader {
+        if let Some(l) = &query.loader {
+            if let Some(lid) = cf_loader_id(l) {
+                req = req.query(&[("modLoaderType", lid.to_string())]);
+            }
         }
     }
 
     let res = req.send().await.context("failed to reach CurseForge API")?;
+    let status = res.status();
+    if !status.is_success() {
+        let body = res.text().await.unwrap_or_default();
+        anyhow::bail!("CurseForge API returned HTTP {status}: {body}");
+    }
     let cf_res: CfPaged<Vec<CfMod>> = res.json().await.context("parse CurseForge search result")?;
 
-    let items = cf_res
+    let items: Vec<ContentItem> = cf_res
         .data
         .into_iter()
         .map(|m| {
@@ -229,11 +284,15 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
         })
         .collect();
 
-    let total = cf_res.pagination.total_count;
-    let has_more = index + (limit as u64) < total;
+    let total = cf_res.pagination.total_count.min(10_000);
+    let next_index = index + (items.len() as u64);
+    let has_more = next_index < total && next_index < 10_000 && !items.is_empty();
 
     Ok(SearchPageResult {
         source: "curseforge".to_string(),
+        content_type: normalized_type.to_string(),
+        request_id: query.request_id,
+        cache_key: String::new(),
         items,
         total,
         page: query.page,
@@ -320,4 +379,116 @@ pub async fn resolve_dependencies(
     }
 
     Ok(resolved)
+}
+
+/// Fetch complete CurseForge mod detail, HTML description, screenshots, and version files
+pub async fn get_project_detail(mod_id: &str) -> Result<ProjectDetail> {
+    let client = get_client();
+    let mod_url = format!("{CURSEFORGE_API_URL}/mods/{mod_id}");
+    let mod_res = client
+        .get(&mod_url)
+        .send()
+        .await
+        .context("fetch CurseForge mod")?;
+    let cf_mod_val: serde_json::Value = mod_res.json().await.context("parse CurseForge mod")?;
+    let data = cf_mod_val.get("data").context("missing data field")?;
+
+    let id = data.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+    let name = data.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let slug = data.get("slug").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let summary = data.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let download_count = data.get("downloadCount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let thumbs_up = data.get("thumbsUpCount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let date_modified = data.get("dateModified").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let icon_url = data
+        .get("logo")
+        .and_then(|l| l.get("url"))
+        .and_then(|u| u.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let author = data
+        .get("authors")
+        .and_then(|a| a.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|au| au.get("name"))
+        .and_then(|n| n.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut gallery = Vec::new();
+    if let Some(screenshots) = data.get("screenshots").and_then(|s| s.as_array()) {
+        for s in screenshots {
+            if let Some(url) = s.get("url").and_then(|u| u.as_str()) {
+                gallery.push(GalleryItem {
+                    url: url.to_string(),
+                    title: s.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+                    description: s.get("description").and_then(|d| d.as_str()).unwrap_or("").to_string(),
+                });
+            }
+        }
+    }
+
+    // Fetch description HTML
+    let desc_url = format!("{CURSEFORGE_API_URL}/mods/{mod_id}/description");
+    let desc_body = match client.get(&desc_url).send().await {
+        Ok(r) => {
+            if let Ok(v) = r.json::<serde_json::Value>().await {
+                v.get("data").and_then(|d| d.as_str()).unwrap_or("").to_string()
+            } else {
+                summary.clone()
+            }
+        }
+        Err(_) => summary.clone(),
+    };
+
+    // Fetch files (versions)
+    let files = get_project_versions(&mod_id.to_string(), None, None).await.unwrap_or_default();
+    let mut versions_list = Vec::new();
+    let mut all_loaders = std::collections::HashSet::new();
+    let mut all_game_versions = std::collections::HashSet::new();
+
+    for f in files {
+        let (loaders, gvs) = extract_loaders_and_versions(&f.game_versions);
+        for l in &loaders {
+            all_loaders.insert(l.clone());
+        }
+        for g in &gvs {
+            all_game_versions.insert(g.clone());
+        }
+
+        if let Some(dl) = f.download_url {
+            versions_list.push(ProjectVersionItem {
+                id: f.id.to_string(),
+                name: f.display_name,
+                version_number: f.file_name.clone(),
+                game_versions: gvs,
+                loaders,
+                date_published: f.file_date.unwrap_or_default(),
+                changelog: None,
+                filename: f.file_name,
+                download_url: dl,
+                size_bytes: f.file_length,
+            });
+        }
+    }
+
+    Ok(ProjectDetail {
+        id: id.to_string(),
+        slug,
+        title: name,
+        author,
+        description: summary,
+        body: desc_body,
+        icon_url,
+        downloads: download_count,
+        follows: thumbs_up,
+        date_modified,
+        categories: Vec::new(),
+        loaders: all_loaders.into_iter().collect(),
+        game_versions: all_game_versions.into_iter().collect(),
+        source: "curseforge".to_string(),
+        gallery,
+        versions: versions_list,
+    })
 }

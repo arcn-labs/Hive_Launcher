@@ -3,6 +3,7 @@
 
 pub mod curseforge;
 pub mod installer;
+pub mod markdown;
 pub mod modrinth;
 pub mod types;
 
@@ -10,7 +11,7 @@ use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
-use types::{ExploreSearchQuery, SearchPageResult, VersionFileItem};
+use types::{ExploreSearchQuery, ProjectDetail, SearchPageResult, VersionFileItem};
 
 struct CacheEntry {
     result: SearchPageResult,
@@ -23,19 +24,95 @@ fn get_search_cache() -> &'static RwLock<HashMap<String, CacheEntry>> {
     SEARCH_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-/// Search either Modrinth or CurseForge based on the query parameter
-pub async fn search_content(query: ExploreSearchQuery) -> Result<SearchPageResult> {
-    let cache_key = format!(
-        "{}:{}:{}:{}:{}:{}:{}:{}",
+fn normalize_content_type(content_type: &str) -> &'static str {
+    match content_type.to_lowercase().as_str() {
+        "mod" | "mods" => "mod",
+        "modpack" | "modpacks" => "modpack",
+        "resourcepack" | "resourcepacks" => "resourcepack",
+        "shader" | "shaders" => "shader",
+        "datapack" | "datapacks" => "datapack",
+        _ => "mod",
+    }
+}
+
+fn effective_loader<'a>(content_type: &str, loader: Option<&'a str>) -> &'a str {
+    if !matches!(content_type, "mod" | "modpack") {
+        return "";
+    }
+    match loader {
+        Some(l) if !l.is_empty() && l != "all" && l != "vanilla" => l,
+        _ => "",
+    }
+}
+
+fn build_cache_key(query: &ExploreSearchQuery) -> String {
+    let ct = normalize_content_type(&query.content_type);
+    let ldr = effective_loader(ct, query.loader.as_deref()).to_lowercase();
+    let ver = query
+        .game_version
+        .as_deref()
+        .filter(|v| !v.is_empty() && *v != "all")
+        .unwrap_or("");
+    let cat = query
+        .category
+        .as_deref()
+        .filter(|c| !c.is_empty() && *c != "all")
+        .unwrap_or("")
+        .to_lowercase();
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
         query.source.to_lowercase(),
-        query.content_type.to_lowercase(),
+        ct,
         query.query.trim().to_lowercase(),
         query.sort.to_lowercase(),
         query.page,
         query.page_size,
-        query.game_version.as_deref().unwrap_or(""),
-        query.loader.as_deref().unwrap_or(""),
-    );
+        ver,
+        ldr,
+        cat,
+    )
+}
+
+fn spawn_prefetch(mut alt_query: ExploreSearchQuery) {
+    let alt_key = build_cache_key(&alt_query);
+    tokio::spawn(async move {
+        let is_fresh = {
+            let cache = get_search_cache().read().unwrap_or_else(|e| e.into_inner());
+            cache
+                .get(&alt_key)
+                .map(|e| e.inserted_at.elapsed() < Duration::from_secs(300))
+                .unwrap_or(false)
+        };
+        if is_fresh {
+            return;
+        }
+        alt_query.request_id = 0;
+        let res = match alt_query.source.to_lowercase().as_str() {
+            "curseforge" => curseforge::search(&alt_query).await,
+            _ => modrinth::search(&alt_query).await,
+        };
+        if let Ok(mut alt_res) = res {
+            alt_res.cache_key = alt_key.clone();
+            if let Ok(mut cache) = get_search_cache().write() {
+                if cache.len() > 300 {
+                    cache.retain(|_, v| v.inserted_at.elapsed() < Duration::from_secs(300));
+                }
+                cache.insert(
+                    alt_key,
+                    CacheEntry {
+                        result: alt_res,
+                        inserted_at: Instant::now(),
+                    },
+                );
+            }
+        }
+    });
+}
+
+/// Search either Modrinth or CurseForge based on the query parameter
+pub async fn search_content(query: ExploreSearchQuery) -> Result<SearchPageResult> {
+    let normalized_ct = normalize_content_type(&query.content_type).to_string();
+    let cache_key = build_cache_key(&query);
 
     let cached_opt = {
         let cache = get_search_cache().read().unwrap_or_else(|e| e.into_inner());
@@ -59,11 +136,11 @@ pub async fn search_content(query: ExploreSearchQuery) -> Result<SearchPageResul
             };
 
             if let Ok(mut cache) = get_search_cache().write() {
-                if cache.len() > 250 {
+                if cache.len() > 300 {
                     cache.retain(|_, v| v.inserted_at.elapsed() < Duration::from_secs(300));
                 }
                 cache.insert(
-                    cache_key,
+                    cache_key.clone(),
                     CacheEntry {
                         result: fetched.clone(),
                         inserted_at: Instant::now(),
@@ -71,59 +148,44 @@ pub async fn search_content(query: ExploreSearchQuery) -> Result<SearchPageResul
                 );
             }
 
-            // Background pre-fetch alternative source on initial query
+            // Background pre-fetch for fast switching on initial page-1 browse
             if query.page == 1 && query.query.trim().is_empty() {
                 let other_source = if query.source.eq_ignore_ascii_case("modrinth") {
                     "curseforge"
                 } else {
                     "modrinth"
                 };
-                let mut alt_query = query.clone();
-                alt_query.source = other_source.to_string();
-                let alt_key = format!(
-                    "{}:{}:{}:{}:{}:{}:{}:{}",
-                    alt_query.source.to_lowercase(),
-                    alt_query.content_type.to_lowercase(),
-                    alt_query.query.trim().to_lowercase(),
-                    alt_query.sort.to_lowercase(),
-                    alt_query.page,
-                    alt_query.page_size,
-                    alt_query.game_version.as_deref().unwrap_or(""),
-                    alt_query.loader.as_deref().unwrap_or(""),
-                );
-                tokio::spawn(async move {
-                    let exists = {
-                        let cache = get_search_cache().read().unwrap_or_else(|e| e.into_inner());
-                        cache.contains_key(&alt_key)
-                    };
-                    if !exists {
-                        let res = match other_source {
-                            "curseforge" => curseforge::search(&alt_query).await,
-                            _ => modrinth::search(&alt_query).await,
-                        };
-                        if let Ok(alt_res) = res {
-                            if let Ok(mut cache) = get_search_cache().write() {
-                                cache.insert(
-                                    alt_key,
-                                    CacheEntry {
-                                        result: alt_res,
-                                        inserted_at: Instant::now(),
-                                    },
-                                );
-                            }
+                // Prefetch the opposite platform for the current content type
+                let mut alt_source_query = query.clone();
+                alt_source_query.source = other_source.to_string();
+                spawn_prefetch(alt_source_query);
+
+                // Prefetch sibling content types for the active platform
+                for ct in ["mod", "resourcepack", "datapack", "shader", "modpack"] {
+                    if ct != normalized_ct {
+                        let mut sibling = query.clone();
+                        sibling.content_type = ct.to_string();
+                        if !matches!(ct, "mod" | "modpack") {
+                            sibling.loader = None;
                         }
+                        spawn_prefetch(sibling);
                     }
-                });
+                }
             }
 
             fetched
         }
     };
 
+    // Always stamp exact metadata so QML never associates a response with the wrong tab/source
+    result.content_type = normalized_ct.clone();
+    result.request_id = query.request_id;
+    result.cache_key = cache_key;
+
     // If target instance provided, check installed state for items
     if let Some(inst_id) = &query.instance_id {
         if !inst_id.is_empty() {
-            let target_dir = installer::get_target_dir(inst_id, &query.content_type);
+            let target_dir = installer::get_target_dir(inst_id, &normalized_ct);
             if let Ok(mut entries) = tokio::fs::read_dir(&target_dir).await {
                 let mut installed_names = Vec::new();
                 while let Ok(Some(entry)) = entries.next_entry().await {
@@ -257,4 +319,20 @@ pub async fn resolve_dependencies(
     }
 
     Ok(resolved)
+}
+
+/// Fetch complete project detail (markdown description, screenshots gallery, and version files)
+pub async fn get_project_detail(source: &str, project_id: &str) -> Result<ProjectDetail> {
+    match source.to_lowercase().as_str() {
+        "curseforge" => {
+            let mut detail = curseforge::get_project_detail(project_id).await?;
+            detail.body = markdown::render_markdown_to_html(&detail.body);
+            Ok(detail)
+        }
+        _ => {
+            let mut detail = modrinth::get_project_detail(project_id).await?;
+            detail.body = markdown::render_markdown_to_html(&detail.body);
+            Ok(detail)
+        }
+    }
 }

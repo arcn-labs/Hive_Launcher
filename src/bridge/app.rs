@@ -466,8 +466,24 @@ pub mod qobject {
             content_type: &QString,
         ) -> QString;
 
+        #[qinvokable]
+        #[cxx_name = "fetchProjectDetail"]
+        fn fetch_project_detail(
+            self: Pin<&mut AppController>,
+            source: &QString,
+            project_id: &QString,
+        );
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
+
+        #[qsignal]
+        #[cxx_name = "projectDetailFetched"]
+        fn project_detail_fetched(
+            self: Pin<&mut AppController>,
+            success: bool,
+            detail_json: QString,
+        );
 
         #[qsignal]
         #[cxx_name = "contentSearchFinished"]
@@ -1743,6 +1759,32 @@ impl qobject::AppController {
                 }
                 Err(err) => {
                     app.as_mut().content_search_finished(false, QString::from(err.as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn fetch_project_detail(self: Pin<&mut Self>, source: &QString, project_id: &QString) {
+        let s_source = source.to_string();
+        let s_proj = project_id.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                let detail = crate::explore::get_project_detail(&s_source, &s_proj)
+                    .await
+                    .map_err(|e| format!("Fetch project detail error: {}", e))?;
+                serde_json::to_string(&detail).map_err(|e| format!("JSON serialize error: {}", e))
+            }
+            .await;
+
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(json) => {
+                    app.as_mut().project_detail_fetched(true, QString::from(json.as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().project_detail_fetched(false, QString::from(err.as_str()));
                 }
             });
         });

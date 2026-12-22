@@ -6,7 +6,10 @@ use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
 use serde::Deserialize;
 use std::time::Duration;
 
-use super::types::{ContentItem, ExploreSearchQuery, SearchPageResult, VersionFileItem};
+use super::types::{
+    ContentItem, ExploreSearchQuery, GalleryItem, ProjectDetail, ProjectVersionItem,
+    SearchPageResult, VersionFileItem,
+};
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 
@@ -65,6 +68,8 @@ pub struct MrVersion {
     pub files: Vec<MrFile>,
     #[serde(default)]
     pub dependencies: Vec<MrDependency>,
+    pub changelog: Option<String>,
+    pub date_published: Option<String>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -89,7 +94,7 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
 
     let mut facets: Vec<Vec<String>> = Vec::new();
 
-    // Map content type to Modrinth project_type
+    // Map content type to Modrinth project_type (1:1 parity with Modrinth web/app)
     let project_type = match query.content_type.to_lowercase().as_str() {
         "mod" | "mods" => "mod",
         "modpack" | "modpacks" => "modpack",
@@ -106,9 +111,14 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
         }
     }
 
-    if let Some(l) = &query.loader {
-        if !l.is_empty() && l != "all" {
-            facets.push(vec![format!("categories:{}", l.to_lowercase())]);
+    // Loader facets (fabric/forge/neoforge/quilt) only apply to mods and modpacks.
+    // Sending them for resourcepacks/datapacks/shaders eliminates nearly all results.
+    let supports_mod_loader = matches!(project_type, "mod" | "modpack");
+    if supports_mod_loader {
+        if let Some(l) = &query.loader {
+            if !l.is_empty() && l != "all" && l != "vanilla" {
+                facets.push(vec![format!("categories:{}", l.to_lowercase())]);
+            }
         }
     }
 
@@ -142,9 +152,14 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
     }
 
     let res = req.send().await.context("failed to reach Modrinth API")?;
+    let status = res.status();
+    if !status.is_success() {
+        let body = res.text().await.unwrap_or_default();
+        anyhow::bail!("Modrinth API returned HTTP {status}: {body}");
+    }
     let search_res: MrSearchResponse = res.json().await.context("parse Modrinth search result")?;
 
-    let items = search_res
+    let items: Vec<ContentItem> = search_res
         .hits
         .into_iter()
         .map(|hit| {
@@ -203,10 +218,13 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
         .collect();
 
     let total = search_res.total_hits;
-    let has_more = offset + (limit as u64) < total;
+    let has_more = offset + (items.len() as u64) < total && !items.is_empty();
 
     Ok(SearchPageResult {
         source: "modrinth".to_string(),
+        content_type: project_type.to_string(),
+        request_id: query.request_id,
+        cache_key: String::new(),
         items,
         total,
         page: query.page,
@@ -301,4 +319,100 @@ pub async fn resolve_dependencies(
     }
 
     Ok(resolved)
+}
+
+#[derive(Deserialize)]
+struct MrProjectDetailResponse {
+    id: String,
+    slug: String,
+    title: String,
+    description: String,
+    body: Option<String>,
+    categories: Option<Vec<String>>,
+    client_side: Option<String>,
+    server_side: Option<String>,
+    downloads: Option<u64>,
+    followers: Option<u64>,
+    icon_url: Option<String>,
+    updated: Option<String>,
+    game_versions: Option<Vec<String>>,
+    loaders: Option<Vec<String>>,
+    gallery: Option<Vec<MrGalleryItem>>,
+}
+
+#[derive(Deserialize)]
+struct MrGalleryItem {
+    url: String,
+    title: Option<String>,
+    description: Option<String>,
+}
+
+/// Fetch complete Modrinth project detail, full markdown body, gallery, and versions
+pub async fn get_project_detail(project_id: &str) -> Result<ProjectDetail> {
+    let client = get_client();
+    let proj_url = format!("{MODRINTH_API}/project/{project_id}");
+    let proj: MrProjectDetailResponse = client
+        .get(&proj_url)
+        .send()
+        .await
+        .context("fetch Modrinth project detail")?
+        .json()
+        .await
+        .context("parse Modrinth project detail")?;
+
+    let versions_url = format!("{MODRINTH_API}/project/{project_id}/version");
+    let vers_res = client.get(&versions_url).send().await;
+    let mut versions_list = Vec::new();
+
+    if let Ok(res) = vers_res {
+        if let Ok(raw_vers) = res.json::<Vec<MrVersion>>().await {
+            for v in raw_vers {
+                let primary_file = v.files.iter().find(|f| f.primary).or_else(|| v.files.first());
+                if let Some(file) = primary_file {
+                    versions_list.push(ProjectVersionItem {
+                        id: v.id,
+                        name: v.name,
+                        version_number: v.version_number,
+                        game_versions: v.game_versions,
+                        loaders: v.loaders,
+                        date_published: v.date_published.unwrap_or_default(),
+                        changelog: v.changelog,
+                        filename: file.filename.clone(),
+                        download_url: file.url.clone(),
+                        size_bytes: file.size,
+                    });
+                }
+            }
+        }
+    }
+
+    let gallery = proj
+        .gallery
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| GalleryItem {
+            url: g.url,
+            title: g.title.unwrap_or_default(),
+            description: g.description.unwrap_or_default(),
+        })
+        .collect();
+
+    Ok(ProjectDetail {
+        id: proj.id,
+        slug: proj.slug,
+        title: proj.title,
+        author: "".to_string(),
+        description: proj.description,
+        body: proj.body.unwrap_or_default(),
+        icon_url: proj.icon_url.unwrap_or_default(),
+        downloads: proj.downloads.unwrap_or(0),
+        follows: proj.followers.unwrap_or(0),
+        date_modified: proj.updated.unwrap_or_default(),
+        categories: proj.categories.unwrap_or_default(),
+        loaders: proj.loaders.unwrap_or_default(),
+        game_versions: proj.game_versions.unwrap_or_default(),
+        source: "modrinth".to_string(),
+        gallery,
+        versions: versions_list,
+    })
 }
