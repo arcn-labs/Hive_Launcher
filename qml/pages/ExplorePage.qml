@@ -21,8 +21,24 @@ Item {
     property string contentType: "mod"  // "mod", "resourcepack", "datapack", "shader", "modpack"
     property string searchQuery: ""
     property string selectedVersion: ""
+    property var selectedVersions: []
     property string selectedLoader: ""
+    property var selectedLoaders: []
+    readonly property color filterIncludeColor: "#1BD96A"
+    readonly property color filterExcludeColor: "#E5484D"
+    property var excludeLoaders: []
     property string selectedCategory: ""
+    property var selectedCategories: []
+    property var excludeCategories: []
+    property var selectedEnvironments: [] // "client", "server"
+    property var dependsOnProjects: []    // project IDs / slugs
+    property bool filterOpenSource: false
+    property bool filterAdditionalFiles: false
+    property var excludeDisclosures: []
+    property bool showAllVersions: false
+    property bool showAllLoaders: false
+    property bool showAllCategories: false
+    property bool advancedExpanded: false
     property string sortBy: "relevance"
     property int currentPage: 1
     property int pageSize: 20
@@ -60,11 +76,14 @@ Item {
         if (currentInstance) {
             if (currentInstance.mc_version && currentInstance.mc_version.length > 0) {
                 selectedVersion = currentInstance.mc_version
+                selectedVersions = [currentInstance.mc_version]
             }
             if (currentInstance.loader && currentInstance.loader !== "vanilla") {
                 selectedLoader = currentInstance.loader
+                selectedLoaders = [currentInstance.loader]
             } else {
                 selectedLoader = ""
+                selectedLoaders = []
             }
         }
         triggerSearch(true)
@@ -152,12 +171,119 @@ Item {
         return ldr.toLowerCase()
     }
 
+    readonly property var dynamicMcVersions: {
+        var fallback = [
+            "1.21.11", "1.21.10", "1.21.9", "1.21.8", "1.21.7", "1.21.6", "1.21.5",
+            "1.21.4", "1.21.3", "1.21.2", "1.21.1", "1.21",
+            "1.20.6", "1.20.4", "1.20.2", "1.20.1", "1.20",
+            "1.19.4", "1.19.2", "1.18.2", "1.17.1", "1.16.5", "1.12.2", "1.8.9", "1.7.10"
+        ]
+        try {
+            var raw = JSON.parse(AppController.availableMcVersionsJson || "[]")
+            if (!raw || raw.length === 0) return fallback
+            var out = []
+            for (var i = 0; i < raw.length; i++) {
+                var item = raw[i]
+                var id = (typeof item === "string") ? item : (item.id || "")
+                var kind = (typeof item === "string") ? "release" : (item.type || "release")
+                if (id.length > 0 && kind === "release" && out.indexOf(id) === -1) {
+                    out.push(id)
+                }
+            }
+            return out.length > 0 ? out : fallback
+        } catch(e) {
+            return fallback
+        }
+    }
+
+    function arrayContains(arr, val) {
+        if (!arr) return false
+        for (var i = 0; i < arr.length; i++) {
+            if (arr[i] === val) return true
+        }
+        return false
+    }
+
+    function toggleInArray(arr, val) {
+        var next = []
+        var found = false
+        for (var i = 0; i < (arr || []).length; i++) {
+            if (arr[i] === val) found = true
+            else next.push(arr[i])
+        }
+        if (!found) next.push(val)
+        return next
+    }
+
+    function removeFromArray(arr, val) {
+        var next = []
+        for (var i = 0; i < (arr || []).length; i++) {
+            if (arr[i] !== val) next.push(arr[i])
+        }
+        return next
+    }
+
+    function hasAnyActiveFilters() {
+        return selectedVersion.length > 0
+            || selectedVersions.length > 0
+            || selectedLoader.length > 0
+            || selectedLoaders.length > 0
+            || excludeLoaders.length > 0
+            || selectedCategory.length > 0
+            || selectedCategories.length > 0
+            || excludeCategories.length > 0
+            || selectedEnvironments.length > 0
+            || dependsOnProjects.length > 0
+            || filterOpenSource
+            || filterAdditionalFiles
+            || excludeDisclosures.length > 0
+    }
+
+    function resetAllFilters() {
+        selectedVersion = ""
+        selectedVersions = []
+        selectedLoader = ""
+        selectedLoaders = []
+        excludeLoaders = []
+        selectedCategory = ""
+        selectedCategories = []
+        excludeCategories = []
+        selectedEnvironments = []
+        dependsOnProjects = []
+        filterOpenSource = false
+        filterAdditionalFiles = false
+        excludeDisclosures = []
+        triggerSearch(true)
+    }
+
+    function sortedJoin(arr) {
+        if (!arr || arr.length === 0) return ""
+        var copy = arr.slice().map(function(s) { return (s || "").toLowerCase().trim() })
+        copy.sort()
+        return copy.join(",")
+    }
+
     function getCacheKey(src, type, query, sort, pg, ver, ldr, cat) {
         var normType = (type || "mod").toLowerCase()
-        var effLdr = effectiveLoaderForType(normType, ldr)
-        var normVer = (ver && ver !== "all") ? ver : ""
-        var normCat = (cat && cat !== "all") ? cat.toLowerCase() : ""
-        return (src || "").toLowerCase() + "|" + normType + "|" + (query || "").trim().toLowerCase() + "|" + (sort || "").toLowerCase() + "|" + (pg || 1) + "|" + pageSize + "|" + normVer + "|" + effLdr + "|" + normCat
+        var allLdrs = []
+        if (supportsModLoader(normType)) {
+            allLdrs = (selectedLoaders || []).slice()
+            var effSingle = effectiveLoaderForType(normType, ldr)
+            if (effSingle.length > 0 && allLdrs.indexOf(effSingle) === -1) allLdrs.push(effSingle)
+        }
+        var effLdr = sortedJoin(allLdrs)
+        var exLdr = supportsModLoader(normType) ? sortedJoin(excludeLoaders) : ""
+        var allVers = (selectedVersions || []).slice()
+        if (ver && ver !== "all" && allVers.indexOf(ver) === -1) allVers.push(ver)
+        var normVer = sortedJoin(allVers)
+        var incCats = (selectedCategories || []).slice()
+        if (cat && cat !== "all" && incCats.indexOf(cat) === -1) incCats.push(cat)
+        var normCat = sortedJoin(incCats)
+        var exCat = sortedJoin(excludeCategories)
+        var envs = sortedJoin(selectedEnvironments)
+        var deps = sortedJoin(dependsOnProjects)
+        var discs = sortedJoin(excludeDisclosures)
+        return (src || "").toLowerCase() + "|" + normType + "|" + (query || "").trim().toLowerCase() + "|" + (sort || "").toLowerCase() + "|" + (pg || 1) + "|" + pageSize + "|" + normVer + "|" + effLdr + "|" + exLdr + "|" + normCat + "|" + exCat + "|" + envs + "|" + deps + "|" + (filterOpenSource ? "1" : "0") + "|" + (filterAdditionalFiles ? "1" : "0") + "|" + discs
     }
 
     onSourceChanged: {
@@ -236,9 +362,19 @@ Item {
             page: currentPage,
             pageSize: pageSize,
             instanceId: selectedInstanceId.length > 0 ? selectedInstanceId : null,
-            gameVersion: selectedVersion.length > 0 ? selectedVersion : null,
+            gameVersion: selectedVersion.length > 0 ? selectedVersion : (selectedVersions.length > 0 ? selectedVersions[0] : null),
+            gameVersions: source === "modrinth" ? selectedVersions : (selectedVersion.length > 0 ? [selectedVersion] : []),
             loader: effLoader.length > 0 ? effLoader : null,
+            loaders: supportsModLoader(contentType) ? selectedLoaders : [],
+            excludeLoaders: supportsModLoader(contentType) ? excludeLoaders : [],
             category: selectedCategory.length > 0 ? selectedCategory : null,
+            categories: selectedCategories,
+            excludeCategories: excludeCategories,
+            environments: source === "modrinth" ? selectedEnvironments : [],
+            dependsOn: source === "modrinth" ? dependsOnProjects : [],
+            openSource: source === "modrinth" ? filterOpenSource : false,
+            additionalFiles: source === "modrinth" ? filterAdditionalFiles : false,
+            excludeDisclosures: source === "modrinth" ? excludeDisclosures : [],
             requestId: reqId
         }
 
@@ -529,27 +665,120 @@ Item {
                     onClicked: instanceMenu.open()
                 }
 
-                Menu {
+                Popup {
                     id: instanceMenu
-                    y: instancePill.height + 4
+                    y: instancePill.height + 6
+                    x: Math.min(0, instancePill.width - width)
+                    width: Math.max(240, instancePill.width)
+                    padding: 6
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-                    MenuItem {
-                        text: qsTr("No Instance (Browse freely)")
-                        onTriggered: {
-                            page.selectedInstanceId = ""
-                            page.triggerSearch(true)
-                        }
+                    background: Rectangle {
+                        radius: Theme.radiusMd
+                        color: Theme.surfaceContainerHigh
+                        border.width: 1
+                        border.color: Theme.outlineVariant
                     }
 
-                    MenuSeparator { visible: page.rawInstances.length > 0 }
+                    contentItem: Column {
+                        spacing: 2
 
-                    Repeater {
-                        model: page.rawInstances
-                        MenuItem {
-                            required property var modelData
-                            text: modelData.name + " (" + modelData.mc_version + " - " + modelData.loader + ")"
-                            onTriggered: {
-                                page.selectedInstanceId = modelData.id
+                        Rectangle {
+                            width: parent.width
+                            height: 34
+                            radius: Theme.radiusSm
+                            color: noInstMouse.containsMouse
+                                ? Theme.surfaceContainerHighest
+                                : (page.selectedInstanceId === "" ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14) : "transparent")
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 8
+                                Txt {
+                                    Layout.fillWidth: true
+                                    role: "bodySmall"
+                                    text: qsTr("No Instance (Browse freely)")
+                                    color: page.selectedInstanceId === "" ? Theme.primary : Theme.surfaceContent
+                                    elide: Text.ElideRight
+                                }
+                                Icon {
+                                    width: 12; height: 12
+                                    visible: page.selectedInstanceId === ""
+                                    path: Icons.check
+                                    color: Theme.primary
+                                }
+                            }
+
+                            MouseArea {
+                                id: noInstMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    page.selectedInstanceId = ""
+                                    page.triggerSearch(true)
+                                    instanceMenu.close()
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: page.rawInstances.length > 0
+                            width: parent.width - 12
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            height: 1
+                            color: Theme.outlineVariant
+                        }
+
+                        Repeater {
+                            model: page.rawInstances
+                            Rectangle {
+                                required property var modelData
+                                readonly property bool isSel: page.selectedInstanceId === modelData.id
+                                width: parent.width
+                                height: 34
+                                radius: Theme.radiusSm
+                                color: instItemMouse.containsMouse
+                                    ? Theme.surfaceContainerHighest
+                                    : (isSel ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14) : "transparent")
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 8
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "bodySmall"
+                                        text: modelData.name
+                                        color: parent.parent.isSel ? Theme.primary : Theme.surfaceContent
+                                        elide: Text.ElideRight
+                                    }
+                                    Txt {
+                                        role: "caption"
+                                        muted: true
+                                        text: modelData.mc_version + " · " + modelData.loader
+                                    }
+                                    Icon {
+                                        width: 12; height: 12
+                                        visible: parent.parent.isSel
+                                        path: Icons.check
+                                        color: Theme.primary
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: instItemMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        page.selectedInstanceId = modelData.id
+                                        instanceMenu.close()
+                                    }
+                                }
                             }
                         }
                     }
@@ -613,9 +842,151 @@ Item {
 
             Item { Layout.fillWidth: true }
 
+            // Pagination + Per-page controls (moved up from bottom to keep feed space clear)
+            Row {
+                spacing: 8
+
+                // Items per page selector (10, 20, 50, 100)
+                Rectangle {
+                    id: perPagePill
+                    implicitHeight: 30
+                    implicitWidth: perPageRow.implicitWidth + 18
+                    radius: Theme.pill(height)
+                    color: perPageMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh
+                    border.width: 1
+                    border.color: Theme.outlineVariant
+
+                    Row {
+                        id: perPageRow
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Txt {
+                            anchors.verticalCenter: parent.verticalCenter
+                            role: "caption"
+                            text: page.pageSize + " / page"
+                            color: Theme.surfaceContent
+                        }
+                        Icon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 11; height: 11
+                            path: Icons.chevronDown
+                            color: Theme.surfaceContentVariant
+                        }
+                    }
+
+                    MouseArea {
+                        id: perPageMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: perPageMenu.open()
+                    }
+
+                    Popup {
+                        id: perPageMenu
+                        y: perPagePill.height + 6
+                        width: 128
+                        padding: 6
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        background: Rectangle {
+                            radius: Theme.radiusMd
+                            color: Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+                        }
+
+                        contentItem: Column {
+                            spacing: 2
+
+                            Repeater {
+                                model: [10, 20, 50, 100]
+                                Rectangle {
+                                    required property int modelData
+                                    readonly property bool isSel: page.pageSize === modelData
+                                    width: parent.width
+                                    height: 32
+                                    radius: Theme.radiusSm
+                                    color: ppItemMouse.containsMouse
+                                        ? Theme.surfaceContainerHighest
+                                        : (isSel ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14) : "transparent")
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        Txt {
+                                            Layout.fillWidth: true
+                                            role: "caption"
+                                            font.weight: parent.parent.isSel ? Font.DemiBold : Font.Normal
+                                            text: modelData + qsTr(" / page")
+                                            color: parent.parent.isSel ? Theme.primary : Theme.surfaceContent
+                                        }
+                                        Icon {
+                                            width: 11; height: 11
+                                            visible: parent.parent.isSel
+                                            path: Icons.check
+                                            color: Theme.primary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: ppItemMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (page.pageSize !== modelData) {
+                                                page.pageSize = modelData
+                                                page.triggerSearch(true)
+                                            }
+                                            perPageMenu.close()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    spacing: 8
+                    visible: page.totalResults > page.pageSize
+
+                    Button {
+                        text: qsTr("Previous")
+                        variant: "outline"
+                        size: "sm"
+                        enabled: page.currentPage > 1
+                        onClicked: {
+                            page.currentPage--
+                            page.triggerSearch(false)
+                        }
+                    }
+
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "caption"
+                        muted: true
+                        text: qsTr("Page %1 of %2").arg(page.currentPage).arg(Math.max(1, Math.ceil(page.totalResults / page.pageSize)))
+                    }
+
+                    Button {
+                        text: qsTr("Next")
+                        variant: "outline"
+                        size: "sm"
+                        enabled: page.hasMore || (page.currentPage * page.pageSize < page.totalResults)
+                        onClicked: {
+                            page.currentPage++
+                            page.triggerSearch(false)
+                        }
+                    }
+                }
+            }
+
             // Active filters indicator / clear button
             Rectangle {
-                visible: page.selectedVersion.length > 0 || page.selectedLoader.length > 0 || page.selectedCategory.length > 0
+                visible: page.hasAnyActiveFilters()
                 implicitHeight: 28
                 implicitWidth: clearFiltersRow.implicitWidth + 16
                 radius: Theme.pill(height)
@@ -643,12 +1014,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        page.selectedVersion = ""
-                        page.selectedLoader = ""
-                        page.selectedCategory = ""
-                        page.triggerSearch(true)
-                    }
+                    onClicked: page.resetAllFilters()
                 }
             }
         }
@@ -660,223 +1026,780 @@ Item {
             spacing: 16
 
             // ====================================================
-            // LEFT SIDEBAR: FILTERS
+            // LEFT SIDEBAR: MODRINTH-STYLE FILTER CARDS
             // ====================================================
-            Rectangle {
-                Layout.preferredWidth: 230
+            Item {
+                Layout.preferredWidth: 278
                 Layout.fillHeight: true
-                radius: Theme.radiusLg
-                color: Theme.surfaceContainer
-                border.width: 1
-                border.color: Theme.outlineVariant
-                clip: true
 
                 Flickable {
+                    id: sidebarFlick
                     anchors.fill: parent
-                    anchors.margins: 12
-                    contentHeight: sidebarCol.implicitHeight + 20
+                    contentWidth: width
+                    contentHeight: sidebarCol.implicitHeight + 16
+                    clip: true
                     boundsBehavior: Flickable.StopAtBounds
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AlwaysOff
+                    }
 
                     Column {
                         id: sidebarCol
-                        width: parent.width
-                        spacing: 16
+                        width: sidebarFlick.width
+                        spacing: 12
 
-                        // 1. GAME VERSION ACCORDION
-                        Column {
+                        // ------------------------------------------------
+                        // CARD 1: Game version, Loader, Environment
+                        // ------------------------------------------------
+                        Rectangle {
                             width: parent.width
-                            spacing: 8
+                            implicitHeight: card1Col.implicitHeight + 28
+                            radius: Theme.radiusLg
+                            color: Theme.surfaceContainer
+                            border.width: 1
+                            border.color: Theme.outlineVariant
 
-                            RowLayout {
-                                width: parent.width
-                                Txt {
-                                    role: "body"
-                                    text: qsTr("Game version")
-                                }
-                                Item { Layout.fillWidth: true }
-                                Icon {
-                                    width: 14; height: 14
-                                    path: Icons.arrowDown
-                                    color: Theme.surfaceContentVariant
-                                }
-                            }
+                            Column {
+                                id: card1Col
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 14
+                                spacing: 14
 
-                            // Version Search Field
-                            Rectangle {
-                                width: parent.width
-                                height: 32
-                                radius: 8
-                                color: Theme.surfaceContainerHigh
-                                border.width: 1
-                                border.color: verInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                                // 1. GAME VERSION
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
-                                    spacing: 6
-                                    Icon {
-                                        width: 14; height: 14
-                                        path: Icons.search
-                                        color: Theme.surfaceContentVariant
-                                    }
-                                    TextInput {
-                                        id: verInput
-                                        Layout.fillWidth: true
-                                        font.pixelSize: 12
-                                        color: Theme.surfaceContent
-                                        clip: true
+                                    RowLayout {
+                                        width: parent.width
                                         Txt {
-                                            anchors.fill: parent
+                                            role: "body"
+                                            font.weight: Font.DemiBold
+                                            text: qsTr("Game version")
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Txt {
+                                            visible: page.selectedVersions.length > 0 || page.selectedVersion.length > 0
                                             role: "caption"
-                                            text: qsTr("Search…")
-                                            color: Theme.surfaceContentVariant
-                                            visible: verInput.text.length === 0
+                                            font.weight: Font.Medium
+                                            text: qsTr("Clear")
+                                            color: clearVerMouse.containsMouse ? Theme.surfaceContent : Theme.surfaceContentVariant
+                                            MouseArea {
+                                                id: clearVerMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.selectedVersion = ""
+                                                    page.selectedVersions = []
+                                                    page.triggerSearch(true)
+                                                }
+                                            }
                                         }
                                     }
-                                }
-                            }
 
-                            // Version Items List
-                            Column {
-                                width: parent.width
-                                spacing: 2
-
-                                readonly property var allVersions: [
-                                    "1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.1",
-                                    "1.19.4", "1.19.2", "1.18.2", "1.16.5", "1.12.2"
-                                ]
-
-                                Repeater {
-                                    model: {
-                                        var filter = verInput.text.toLowerCase().trim()
-                                        if (filter.length === 0) return parent.allVersions
-                                        return parent.allVersions.filter(function(v) { return v.indexOf(filter) !== -1 })
-                                    }
-
+                                    // Version Search Input
                                     Rectangle {
-                                        required property var modelData
-                                        readonly property bool isSelected: page.selectedVersion === modelData
                                         width: parent.width
-                                        height: 28
-                                        radius: 6
-                                        color: isSelected
-                                            ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
-                                            : (verMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                                        height: 34
+                                        radius: 8
+                                        color: Theme.surfaceContainerHigh
+                                        border.width: 1
+                                        border.color: verInput.activeFocus ? Theme.primary : Theme.outlineVariant
 
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.leftMargin: 8
+                                            anchors.leftMargin: 10
                                             anchors.rightMargin: 8
-
-                                            Txt {
-                                                role: "bodySmall"
-                                                text: modelData
-                                                color: parent.parent.isSelected ? Theme.primary : Theme.surfaceContent
+                                            spacing: 6
+                                            Icon {
+                                                width: 14; height: 14
+                                                path: Icons.search
+                                                color: Theme.surfaceContentVariant
                                             }
+                                            TextInput {
+                                                id: verInput
+                                                Layout.fillWidth: true
+                                                font.pixelSize: 12
+                                                color: Theme.surfaceContent
+                                                clip: true
+                                                Txt {
+                                                    anchors.fill: parent
+                                                    role: "caption"
+                                                    text: qsTr("Search…")
+                                                    color: Theme.surfaceContentVariant
+                                                    visible: verInput.text.length === 0
+                                                }
+                                            }
+                                            IconButton {
+                                                visible: verInput.text.length > 0
+                                                iconPath: Icons.close
+                                                iconSize: 11
+                                                onClicked: verInput.text = ""
+                                            }
+                                        }
+                                    }
 
-                                            Item { Layout.fillWidth: true }
+                                    // Version Chips Grid + More
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        readonly property var filteredVersions: {
+                                            var filter = verInput.text.toLowerCase().trim()
+                                            var base = page.dynamicMcVersions
+                                            if (filter.length > 0) {
+                                                return base.filter(function(v) { return v.toLowerCase().indexOf(filter) !== -1 })
+                                            }
+                                            return page.showAllVersions ? base : base.slice(0, 7)
+                                        }
+
+                                        Repeater {
+                                            model: parent.filteredVersions
 
                                             Rectangle {
-                                                width: 12; height: 12
-                                                radius: 3
-                                                color: parent.parent.isSelected ? Theme.primary : "transparent"
+                                                required property var modelData
+                                                readonly property bool isSelected: page.source === "modrinth"
+                                                    ? (page.arrayContains(page.selectedVersions, modelData) || page.selectedVersion === modelData)
+                                                    : (page.selectedVersion === modelData)
+                                                implicitHeight: 28
+                                                implicitWidth: verChipTxt.implicitWidth + 18
+                                                radius: 8
+                                                color: isSelected
+                                                    ? Qt.rgba(page.filterIncludeColor.r, page.filterIncludeColor.g, page.filterIncludeColor.b, 0.16)
+                                                    : (verChipMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
                                                 border.width: 1
-                                                border.color: parent.parent.isSelected ? Theme.primary : Theme.outlineVariant
+                                                border.color: isSelected ? page.filterIncludeColor : Theme.outlineVariant
+
+                                                Behavior on color { ColorAnimation { duration: Theme.fadeFast } }
+
+                                                Txt {
+                                                    id: verChipTxt
+                                                    anchors.centerIn: parent
+                                                    role: "caption"
+                                                    font.weight: parent.isSelected ? Font.DemiBold : Font.Medium
+                                                    text: modelData
+                                                    color: parent.isSelected ? page.filterIncludeColor : Theme.surfaceContent
+                                                }
+
+                                                MouseArea {
+                                                    id: verChipMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        if (page.source === "modrinth") {
+                                                            var cur = page.selectedVersions.slice()
+                                                            if (page.selectedVersion.length > 0 && cur.indexOf(page.selectedVersion) === -1) {
+                                                                cur.push(page.selectedVersion)
+                                                            }
+                                                            var nextVers = page.toggleInArray(cur, modelData)
+                                                            page.selectedVersions = nextVers
+                                                            page.selectedVersion = nextVers.length > 0 ? nextVers[0] : ""
+                                                        } else {
+                                                            var single = (page.selectedVersion === modelData) ? "" : modelData
+                                                            page.selectedVersion = single
+                                                            page.selectedVersions = single.length > 0 ? [single] : []
+                                                        }
+                                                        page.triggerSearch(true)
+                                                    }
+                                                }
                                             }
                                         }
 
+                                        // More / Less toggle chip
+                                        Rectangle {
+                                            visible: verInput.text.trim().length === 0 && page.dynamicMcVersions.length > 7
+                                            implicitHeight: 28
+                                            implicitWidth: moreVerTxt.implicitWidth + 12
+                                            color: "transparent"
+
+                                            Txt {
+                                                id: moreVerTxt
+                                                anchors.centerIn: parent
+                                                role: "caption"
+                                                font.weight: Font.Medium
+                                                text: page.showAllVersions ? qsTr("Less") : qsTr("More")
+                                                color: moreVerMouse.containsMouse ? Theme.surfaceContent : Theme.surfaceContentVariant
+                                            }
+
+                                            MouseArea {
+                                                id: moreVerMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: page.showAllVersions = !page.showAllVersions
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. LOADER (split include/exclude chips on Modrinth)
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
+                                    visible: page.supportsModLoader(page.contentType)
+
+                                    RowLayout {
+                                        width: parent.width
+                                        Txt {
+                                            role: "body"
+                                            font.weight: Font.DemiBold
+                                            text: qsTr("Loader")
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Txt {
+                                            visible: page.selectedLoader.length > 0 || page.selectedLoaders.length > 0 || page.excludeLoaders.length > 0
+                                            role: "caption"
+                                            font.weight: Font.Medium
+                                            text: qsTr("Clear")
+                                            color: clearLdrMouse.containsMouse ? Theme.surfaceContent : Theme.surfaceContentVariant
+                                            MouseArea {
+                                                id: clearLdrMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.selectedLoader = ""
+                                                    page.selectedLoaders = []
+                                                    page.excludeLoaders = []
+                                                    page.triggerSearch(true)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        readonly property var allLoaders: [
+                                            "Fabric", "Forge", "NeoForge", "Quilt"
+                                        ]
+
+                                        Repeater {
+                                            model: parent.allLoaders
+
+                                            Rectangle {
+                                                required property var modelData
+                                                readonly property string lId: modelData.toLowerCase().replace(" ", "-")
+                                                readonly property bool isIncluded: page.arrayContains(page.selectedLoaders, lId) || page.selectedLoader === lId
+                                                readonly property bool isExcluded: page.source === "modrinth" && page.arrayContains(page.excludeLoaders, lId)
+                                                readonly property bool excludable: page.source === "modrinth"
+
+                                                implicitHeight: 28
+                                                implicitWidth: excludable ? (ldrRow.implicitWidth + 46) : (ldrRow.implicitWidth + 20)
+                                                radius: 8
+                                                clip: true
+                                                color: isIncluded
+                                                    ? Qt.rgba(page.filterIncludeColor.r, page.filterIncludeColor.g, page.filterIncludeColor.b, 0.16)
+                                                    : (isExcluded
+                                                        ? Qt.rgba(page.filterExcludeColor.r, page.filterExcludeColor.g, page.filterExcludeColor.b, 0.18)
+                                                        : "transparent")
+                                                border.width: 1
+                                                border.color: isIncluded ? page.filterIncludeColor : (isExcluded ? page.filterExcludeColor : Theme.outlineVariant)
+
+                                                // Left include area
+                                                Item {
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.right: parent.excludable ? ldrExcludeBtn.left : parent.right
+
+                                                    Rectangle {
+                                                        anchors.fill: parent
+                                                        color: ldrIncMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                                                    }
+
+                                                    Row {
+                                                        id: ldrRow
+                                                        anchors.centerIn: parent
+                                                        spacing: 5
+                                                        Icon {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 12; height: 12
+                                                            visible: parent.parent.parent.isIncluded
+                                                            path: Icons.check
+                                                            color: page.filterIncludeColor
+                                                        }
+                                                        Txt {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            role: "caption"
+                                                            font.weight: Font.Medium
+                                                            font.strikeout: parent.parent.parent.isExcluded
+                                                            text: modelData
+                                                            color: parent.parent.parent.isIncluded
+                                                                ? page.filterIncludeColor
+                                                                : (parent.parent.parent.isExcluded ? page.filterExcludeColor : Theme.surfaceContent)
+                                                        }
+                                                    }
+
+                                                    MouseArea {
+                                                        id: ldrIncMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            var cur = page.selectedLoaders.slice()
+                                                            if (page.selectedLoader.length > 0 && cur.indexOf(page.selectedLoader) === -1) {
+                                                                cur.push(page.selectedLoader)
+                                                            }
+                                                            var nextInc = page.toggleInArray(cur, lId)
+                                                            page.selectedLoaders = nextInc
+                                                            page.selectedLoader = nextInc.length > 0 ? nextInc[0] : ""
+                                                            if (page.arrayContains(nextInc, lId)) {
+                                                                page.excludeLoaders = page.removeFromArray(page.excludeLoaders, lId)
+                                                            }
+                                                            page.triggerSearch(true)
+                                                        }
+                                                    }
+                                                }
+
+                                                // Right exclude button (Modrinth only)
+                                                Rectangle {
+                                                    id: ldrExcludeBtn
+                                                    visible: parent.excludable
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    width: 26
+                                                    color: ldrExcMouse.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
+
+                                                    Rectangle {
+                                                        anchors.left: parent.left
+                                                        anchors.top: parent.top
+                                                        anchors.bottom: parent.bottom
+                                                        width: 1
+                                                        color: parent.parent.border.color
+                                                    }
+
+                                                    Icon {
+                                                        anchors.centerIn: parent
+                                                        width: 12; height: 12
+                                                        path: Icons.ban
+                                                        color: parent.parent.isExcluded
+                                                            ? page.filterExcludeColor
+                                                            : (parent.parent.isIncluded ? page.filterIncludeColor : (ldrExcMouse.containsMouse ? page.filterExcludeColor : Theme.surfaceContentVariant))
+                                                    }
+
+                                                    MouseArea {
+                                                        id: ldrExcMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            var nextEx = page.toggleInArray(page.excludeLoaders, lId)
+                                                            page.excludeLoaders = nextEx
+                                                            if (page.arrayContains(nextEx, lId)) {
+                                                                page.selectedLoaders = page.removeFromArray(page.selectedLoaders, lId)
+                                                                if (page.selectedLoader === lId) {
+                                                                    page.selectedLoader = page.selectedLoaders.length > 0 ? page.selectedLoaders[0] : ""
+                                                                }
+                                                            }
+                                                            page.triggerSearch(true)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                    }
+                                }
+
+                                // 3. ENVIRONMENT (Modrinth only)
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
+                                    visible: page.source === "modrinth"
+
+                                    RowLayout {
+                                        width: parent.width
+                                        Txt {
+                                            role: "body"
+                                            font.weight: Font.DemiBold
+                                            text: qsTr("Environment")
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Txt {
+                                            visible: page.selectedEnvironments.length > 0
+                                            role: "caption"
+                                            font.weight: Font.Medium
+                                            text: qsTr("Clear")
+                                            color: clearEnvMouse.containsMouse ? Theme.surfaceContent : Theme.surfaceContentVariant
+                                            MouseArea {
+                                                id: clearEnvMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.selectedEnvironments = []
+                                                    page.triggerSearch(true)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: [
+                                                { id: "client", label: qsTr("Client"), icon: Icons.desktop },
+                                                { id: "server", label: qsTr("Server"), icon: Icons.shelf }
+                                            ]
+
+                                            Rectangle {
+                                                required property var modelData
+                                                readonly property bool active: page.arrayContains(page.selectedEnvironments, modelData.id)
+                                                implicitHeight: 28
+                                                implicitWidth: envRow.implicitWidth + 18
+                                                radius: 8
+                                                color: active
+                                                    ? Qt.rgba(page.filterIncludeColor.r, page.filterIncludeColor.g, page.filterIncludeColor.b, 0.16)
+                                                    : (envMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                                                border.width: 1
+                                                border.color: active ? page.filterIncludeColor : Theme.outlineVariant
+
+                                                Row {
+                                                    id: envRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 6
+                                                    Icon {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: 13; height: 13
+                                                        path: parent.parent.active ? Icons.check : modelData.icon
+                                                        color: parent.parent.active ? page.filterIncludeColor : Theme.surfaceContentVariant
+                                                    }
+                                                    Txt {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        role: "caption"
+                                                        font.weight: Font.Medium
+                                                        text: modelData.label
+                                                        color: parent.parent.active ? page.filterIncludeColor : Theme.surfaceContent
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: envMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        page.selectedEnvironments = page.toggleInArray(page.selectedEnvironments, modelData.id)
+                                                        page.triggerSearch(true)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ------------------------------------------------
+                        // CARD 2: Category & Depends on
+                        // ------------------------------------------------
+                        Rectangle {
+                            width: parent.width
+                            implicitHeight: card2Col.implicitHeight + 28
+                            radius: Theme.radiusLg
+                            color: Theme.surfaceContainer
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+
+                            Column {
+                                id: card2Col
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 14
+                                spacing: 14
+
+                                // CATEGORY
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
+
+                                    RowLayout {
+                                        width: parent.width
+                                        Txt {
+                                            role: "body"
+                                            font.weight: Font.DemiBold
+                                            text: qsTr("Category")
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        Txt {
+                                            visible: page.selectedCategories.length > 0 || page.excludeCategories.length > 0 || page.selectedCategory.length > 0
+                                            role: "caption"
+                                            font.weight: Font.Medium
+                                            text: qsTr("Clear")
+                                            color: clearCatMouse.containsMouse ? Theme.surfaceContent : Theme.surfaceContentVariant
+                                            MouseArea {
+                                                id: clearCatMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.selectedCategory = ""
+                                                    page.selectedCategories = []
+                                                    page.excludeCategories = []
+                                                    page.triggerSearch(true)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        readonly property var allCats: [
+                                            "Adventure", "Cursed", "Decoration", "Economy",
+                                            "Equipment", "Food", "Game Mechanics", "Library",
+                                            "Magic", "Management", "Minigames", "Mobs",
+                                            "Optimization", "Social", "Storage", "Technology",
+                                            "Transportation", "Utility", "Worldgen"
+                                        ]
+                                        readonly property var visibleCats: page.showAllCategories ? allCats : allCats.slice(0, 8)
+
+                                        Repeater {
+                                            model: parent.visibleCats
+
+                                            Rectangle {
+                                                required property var modelData
+                                                readonly property string cId: modelData.toLowerCase().replace(" ", "-")
+                                                readonly property bool isIncluded: page.arrayContains(page.selectedCategories, cId) || page.selectedCategory === cId
+                                                readonly property bool isExcluded: page.source === "modrinth" && page.arrayContains(page.excludeCategories, cId)
+                                                readonly property bool excludable: page.source === "modrinth"
+
+                                                implicitHeight: 28
+                                                implicitWidth: excludable ? (catChipRow.implicitWidth + 42) : (catChipRow.implicitWidth + 16)
+                                                radius: 8
+                                                clip: true
+                                                color: isIncluded
+                                                    ? Qt.rgba(page.filterIncludeColor.r, page.filterIncludeColor.g, page.filterIncludeColor.b, 0.16)
+                                                    : (isExcluded
+                                                        ? Qt.rgba(page.filterExcludeColor.r, page.filterExcludeColor.g, page.filterExcludeColor.b, 0.18)
+                                                        : "transparent")
+                                                border.width: 1
+                                                border.color: isIncluded ? page.filterIncludeColor : (isExcluded ? page.filterExcludeColor : Theme.outlineVariant)
+
+                                                Item {
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    anchors.right: parent.excludable ? catExcludeBtn.left : parent.right
+
+                                                    Rectangle {
+                                                        anchors.fill: parent
+                                                        color: catIncMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"
+                                                    }
+
+                                                    Row {
+                                                        id: catChipRow
+                                                        anchors.centerIn: parent
+                                                        spacing: 5
+                                                        Icon {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            width: 11; height: 11
+                                                            visible: parent.parent.parent.isIncluded
+                                                            path: Icons.check
+                                                            color: page.filterIncludeColor
+                                                        }
+                                                        Txt {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            role: "caption"
+                                                            font.weight: Font.Medium
+                                                            font.strikeout: parent.parent.parent.isExcluded
+                                                            text: modelData
+                                                            color: parent.parent.parent.isIncluded
+                                                                ? page.filterIncludeColor
+                                                                : (parent.parent.parent.isExcluded ? page.filterExcludeColor : Theme.surfaceContent)
+                                                        }
+                                                    }
+
+                                                    MouseArea {
+                                                        id: catIncMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            var nextInc = page.toggleInArray(page.selectedCategories, cId)
+                                                            page.selectedCategories = nextInc
+                                                            if (page.arrayContains(nextInc, cId)) {
+                                                                page.excludeCategories = page.removeFromArray(page.excludeCategories, cId)
+                                                            }
+                                                            if (page.selectedCategory === cId) page.selectedCategory = ""
+                                                            page.triggerSearch(true)
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    id: catExcludeBtn
+                                                    visible: parent.excludable
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    width: 26
+                                                    color: catExcMouse.containsMouse ? Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.14) : "transparent"
+
+                                                    Rectangle {
+                                                        anchors.left: parent.left
+                                                        anchors.top: parent.top
+                                                        anchors.bottom: parent.bottom
+                                                        width: 1
+                                                        color: parent.parent.border.color
+                                                    }
+
+                                                    Icon {
+                                                        anchors.centerIn: parent
+                                                        width: 12; height: 12
+                                                        path: Icons.ban
+                                                        color: parent.parent.isExcluded
+                                                            ? page.filterExcludeColor
+                                                            : (parent.parent.isIncluded ? page.filterIncludeColor : (catExcMouse.containsMouse ? page.filterExcludeColor : Theme.surfaceContentVariant))
+                                                    }
+
+                                                    MouseArea {
+                                                        id: catExcMouse
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: {
+                                                            var nextEx = page.toggleInArray(page.excludeCategories, cId)
+                                                            page.excludeCategories = nextEx
+                                                            if (page.arrayContains(nextEx, cId)) {
+                                                                page.selectedCategories = page.removeFromArray(page.selectedCategories, cId)
+                                                                if (page.selectedCategory === cId) page.selectedCategory = ""
+                                                            }
+                                                            page.triggerSearch(true)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 11 more / Less link
+                                    Txt {
+                                        role: "caption"
+                                        font.weight: Font.Medium
+                                        text: page.showAllCategories ? qsTr("Show less") : qsTr("11 more")
+                                        color: moreCatMouse.containsMouse ? Theme.surfaceContent : Theme.surfaceContentVariant
+
                                         MouseArea {
-                                            id: verMouse
+                                            id: moreCatMouse
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                page.selectedVersion = (page.selectedVersion === modelData) ? "" : modelData
-                                                page.triggerSearch(true)
-                                            }
+                                            onClicked: page.showAllCategories = !page.showAllCategories
                                         }
                                     }
                                 }
-                            }
-                        }
 
-                        // Divider
-                        Rectangle {
-                            width: parent.width
-                            height: 1
-                            color: Theme.outlineVariant
-                        }
+                                // DEPENDS ON (Modrinth only)
+                                Column {
+                                    width: parent.width
+                                    spacing: 8
+                                    visible: page.source === "modrinth"
 
-                        // 2. MOD LOADER ACCORDION
-                        Column {
-                            width: parent.width
-                            spacing: 8
-                            visible: page.contentType === "mod" || page.contentType === "modpack"
+                                    Txt {
+                                        role: "body"
+                                        font.weight: Font.DemiBold
+                                        text: qsTr("Depends on")
+                                    }
 
-                            RowLayout {
-                                width: parent.width
-                                Txt {
-                                    role: "body"
-                                    text: qsTr("Loader")
-                                }
-                                Item { Layout.fillWidth: true }
-                                Icon {
-                                    width: 14; height: 14
-                                    path: Icons.arrowDown
-                                    color: Theme.surfaceContentVariant
-                                }
-                            }
-
-                            Column {
-                                width: parent.width
-                                spacing: 2
-
-                                readonly property var loaders: ["Fabric", "Forge", "NeoForge", "Quilt"]
-
-                                Repeater {
-                                    model: parent.loaders
                                     Rectangle {
-                                        required property var modelData
-                                        readonly property string lId: modelData.toLowerCase()
-                                        readonly property bool isSelected: page.selectedLoader === lId
                                         width: parent.width
-                                        height: 28
-                                        radius: 6
-                                        color: isSelected
-                                            ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
-                                            : (loaderMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                                        height: 34
+                                        radius: 8
+                                        color: Theme.surfaceContainerHigh
+                                        border.width: 1
+                                        border.color: depInput.activeFocus ? Theme.primary : Theme.outlineVariant
 
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.leftMargin: 8
+                                            anchors.leftMargin: 10
                                             anchors.rightMargin: 8
-
-                                            Txt {
-                                                role: "bodySmall"
-                                                text: modelData
-                                                color: parent.parent.isSelected ? Theme.primary : Theme.surfaceContent
+                                            spacing: 6
+                                            Icon {
+                                                width: 14; height: 14
+                                                path: Icons.search
+                                                color: Theme.surfaceContentVariant
                                             }
+                                            TextInput {
+                                                id: depInput
+                                                Layout.fillWidth: true
+                                                font.pixelSize: 12
+                                                color: Theme.surfaceContent
+                                                clip: true
+                                                onAccepted: {
+                                                    var val = text.trim()
+                                                    if (val.length > 0 && !page.arrayContains(page.dependsOnProjects, val)) {
+                                                        page.dependsOnProjects = page.dependsOnProjects.concat([val])
+                                                        text = ""
+                                                        page.triggerSearch(true)
+                                                    }
+                                                }
+                                                Txt {
+                                                    anchors.fill: parent
+                                                    role: "caption"
+                                                    text: qsTr("Project ID or slug…")
+                                                    color: Theme.surfaceContentVariant
+                                                    visible: depInput.text.length === 0
+                                                }
+                                            }
+                                        }
+                                    }
 
-                                            Item { Layout.fillWidth: true }
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 6
+                                        visible: page.dependsOnProjects.length > 0
+
+                                        Repeater {
+                                            model: page.dependsOnProjects
 
                                             Rectangle {
-                                                width: 12; height: 12
+                                                required property var modelData
+                                                implicitHeight: 24
+                                                implicitWidth: depTagRow.implicitWidth + 14
                                                 radius: 6
-                                                color: parent.parent.isSelected ? Theme.primary : "transparent"
+                                                color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.16)
                                                 border.width: 1
-                                                border.color: parent.parent.isSelected ? Theme.primary : Theme.outlineVariant
-                                            }
-                                        }
+                                                border.color: Theme.primary
 
-                                        MouseArea {
-                                            id: loaderMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                page.selectedLoader = (page.selectedLoader === lId) ? "" : lId
-                                                page.triggerSearch(true)
+                                                Row {
+                                                    id: depTagRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 4
+                                                    Txt {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        role: "caption"
+                                                        text: modelData
+                                                        color: Theme.primary
+                                                    }
+                                                    Icon {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: 10; height: 10
+                                                        path: Icons.close
+                                                        color: Theme.primary
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        page.dependsOnProjects = page.removeFromArray(page.dependsOnProjects, modelData)
+                                                        page.triggerSearch(true)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -884,73 +1807,261 @@ Item {
                             }
                         }
 
-                        // Divider
+                        // ------------------------------------------------
+                        // CARD 3: Advanced (Collapsible - Modrinth only)
+                        // ------------------------------------------------
                         Rectangle {
                             width: parent.width
-                            height: 1
-                            color: Theme.outlineVariant
-                            visible: page.contentType === "mod" || page.contentType === "modpack"
-                        }
+                            implicitHeight: advCol.implicitHeight + 28
+                            radius: Theme.radiusLg
+                            color: Theme.surfaceContainer
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+                            visible: page.source === "modrinth"
 
-                        // 3. CATEGORIES ACCORDION
-                        Column {
-                            width: parent.width
-                            spacing: 8
+                            Column {
+                                id: advCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 14
+                                spacing: 12
 
-                            RowLayout {
-                                width: parent.width
-                                Txt {
-                                    role: "body"
-                                    text: qsTr("Category")
-                                }
-                                Item { Layout.fillWidth: true }
-                                Icon {
-                                    width: 14; height: 14
-                                    path: Icons.arrowDown
-                                    color: Theme.surfaceContentVariant
-                                }
-                            }
+                                // Collapsible Header
+                                Item {
+                                    width: parent.width
+                                    height: advHeaderRow.implicitHeight
 
-                            Flow {
-                                width: parent.width
-                                spacing: 4
-
-                                readonly property var commonCats: [
-                                    "Optimization", "Utility", "Decoration", "Magic", "Technology",
-                                    "Adventure", "Storage", "World Gen", "Equipment", "Library"
-                                ]
-
-                                Repeater {
-                                    model: parent.commonCats
-                                    Rectangle {
-                                        required property var modelData
-                                        readonly property string cId: modelData.toLowerCase().replace(" ", "-")
-                                        readonly property bool isSelected: page.selectedCategory === cId
-                                        implicitHeight: 24
-                                        implicitWidth: catLabel.implicitWidth + 16
-                                        radius: Theme.pill(height)
-                                        color: isSelected
-                                            ? Theme.primary
-                                            : (catMouse.containsMouse ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh)
-                                        border.width: isSelected ? 0 : 1
-                                        border.color: Theme.outlineVariant
+                                    RowLayout {
+                                        id: advHeaderRow
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        spacing: 8
 
                                         Txt {
-                                            id: catLabel
-                                            anchors.centerIn: parent
-                                            role: "caption"
-                                            text: modelData
-                                            color: parent.isSelected ? Theme.primaryContent : Theme.surfaceContent
+                                            role: "body"
+                                            font.weight: Font.DemiBold
+                                            text: qsTr("Advanced")
                                         }
 
-                                        MouseArea {
-                                            id: catMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                page.selectedCategory = (page.selectedCategory === cId) ? "" : cId
-                                                page.triggerSearch(true)
+                                        Rectangle {
+                                            readonly property int cnt: (page.filterOpenSource ? 1 : 0) + (page.filterAdditionalFiles ? 1 : 0) + page.excludeDisclosures.length
+                                            visible: cnt > 0
+                                            implicitHeight: 18
+                                            implicitWidth: Math.max(18, advCntTxt.implicitWidth + 8)
+                                            radius: 9
+                                            color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.2)
+                                            Txt {
+                                                id: advCntTxt
+                                                anchors.centerIn: parent
+                                                role: "caption"
+                                                font.weight: Font.DemiBold
+                                                text: parent.cnt
+                                                color: Theme.primary
+                                            }
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        Icon {
+                                            width: 14; height: 14
+                                            path: page.advancedExpanded ? Icons.chevronUp : Icons.chevronDown
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: page.advancedExpanded = !page.advancedExpanded
+                                    }
+                                }
+
+                                // Expanded body
+                                Column {
+                                    width: parent.width
+                                    spacing: 10
+                                    visible: page.advancedExpanded
+
+                                    // Project details
+                                    Txt {
+                                        role: "caption"
+                                        font.weight: Font.DemiBold
+                                        muted: true
+                                        text: qsTr("Project details")
+                                    }
+
+                                    Column {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        // OSI-approved license
+                                        Rectangle {
+                                            implicitHeight: 28
+                                            implicitWidth: osiRow.implicitWidth + 18
+                                            radius: 8
+                                            color: page.filterOpenSource
+                                                ? Qt.rgba(page.filterIncludeColor.r, page.filterIncludeColor.g, page.filterIncludeColor.b, 0.16)
+                                                : (osiMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                                            border.width: 1
+                                            border.color: page.filterOpenSource ? page.filterIncludeColor : Theme.outlineVariant
+
+                                            Row {
+                                                id: osiRow
+                                                anchors.centerIn: parent
+                                                spacing: 6
+                                                Icon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 13; height: 13
+                                                    path: page.filterOpenSource ? Icons.check : Icons.scale
+                                                    color: page.filterOpenSource ? page.filterIncludeColor : Theme.surfaceContentVariant
+                                                }
+                                                Txt {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    role: "caption"
+                                                    font.weight: Font.Medium
+                                                    text: qsTr("OSI-approved license")
+                                                    color: page.filterOpenSource ? page.filterIncludeColor : Theme.surfaceContent
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: osiMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.filterOpenSource = !page.filterOpenSource
+                                                    page.triggerSearch(true)
+                                                }
+                                            }
+                                        }
+
+                                        // Additional files
+                                        Rectangle {
+                                            implicitHeight: 28
+                                            implicitWidth: addRow.implicitWidth + 18
+                                            radius: 8
+                                            color: page.filterAdditionalFiles
+                                                ? Qt.rgba(page.filterIncludeColor.r, page.filterIncludeColor.g, page.filterIncludeColor.b, 0.16)
+                                                : (addMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                                            border.width: 1
+                                            border.color: page.filterAdditionalFiles ? page.filterIncludeColor : Theme.outlineVariant
+
+                                            Row {
+                                                id: addRow
+                                                anchors.centerIn: parent
+                                                spacing: 6
+                                                Icon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 13; height: 13
+                                                    path: page.filterAdditionalFiles ? Icons.check : Icons.file
+                                                    color: page.filterAdditionalFiles ? page.filterIncludeColor : Theme.surfaceContentVariant
+                                                }
+                                                Txt {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    role: "caption"
+                                                    font.weight: Font.Medium
+                                                    text: qsTr("Additional files")
+                                                    color: page.filterAdditionalFiles ? page.filterIncludeColor : Theme.surfaceContent
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: addMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.filterAdditionalFiles = !page.filterAdditionalFiles
+                                                    page.triggerSearch(true)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Disclosures
+                                    Txt {
+                                        role: "caption"
+                                        font.weight: Font.DemiBold
+                                        muted: true
+                                        text: qsTr("Disclosures")
+                                    }
+
+                                    Row {
+                                        spacing: 5
+                                        Icon {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 12; height: 12
+                                            path: Icons.info
+                                            color: Theme.surfaceContentVariant
+                                        }
+                                        Txt {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            role: "caption"
+                                            muted: true
+                                            text: qsTr("Exclude tagged content")
+                                        }
+                                    }
+
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 6
+
+                                        Repeater {
+                                            model: [
+                                                { id: "ai_content", label: qsTr("AI-generated content") },
+                                                { id: "ai_functionality", label: qsTr("Generative AI functionality") },
+                                                { id: "advertisements", label: qsTr("Advertisements") },
+                                                { id: "epilepsy_triggers", label: qsTr("Photosensitivity triggers") },
+                                                { id: "telemetry", label: qsTr("Telemetry") },
+                                                { id: "system_interactions", label: qsTr("External system interactions") },
+                                                { id: "paid_features", label: qsTr("Paid features") },
+                                                { id: "archived", label: qsTr("Archived") }
+                                            ]
+
+                                            Rectangle {
+                                                required property var modelData
+                                                readonly property bool excluded: page.arrayContains(page.excludeDisclosures, modelData.id)
+                                                implicitHeight: 28
+                                                implicitWidth: discRow.implicitWidth + 16
+                                                radius: 8
+                                                color: excluded
+                                                    ? Qt.rgba(page.filterExcludeColor.r, page.filterExcludeColor.g, page.filterExcludeColor.b, 0.18)
+                                                    : (discMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
+                                                border.width: 1
+                                                border.color: excluded ? page.filterExcludeColor : Theme.outlineVariant
+
+                                                Row {
+                                                    id: discRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 5
+                                                    Icon {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: 12; height: 12
+                                                        path: Icons.ban
+                                                        color: parent.parent.excluded ? page.filterExcludeColor : Theme.surfaceContentVariant
+                                                    }
+                                                    Txt {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        role: "caption"
+                                                        font.weight: Font.Medium
+                                                        font.strikeout: parent.parent.excluded
+                                                        text: modelData.label
+                                                        color: parent.parent.excluded ? page.filterExcludeColor : Theme.surfaceContent
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    id: discMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        page.excludeDisclosures = page.toggleInArray(page.excludeDisclosures, modelData.id)
+                                                        page.triggerSearch(true)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1045,13 +2156,15 @@ Item {
                         Row {
                             id: sortRow
                             anchors.centerIn: parent
-                            spacing: 8
+                            spacing: 6
                             Txt {
+                                anchors.verticalCenter: parent.verticalCenter
                                 role: "bodySmall"
                                 muted: true
                                 text: qsTr("Sort by:")
                             }
                             Txt {
+                                anchors.verticalCenter: parent.verticalCenter
                                 role: "bodySmall"
                                 text: {
                                     switch(page.sortBy) {
@@ -1065,8 +2178,9 @@ Item {
                                 color: Theme.surfaceContent
                             }
                             Icon {
+                                anchors.verticalCenter: parent.verticalCenter
                                 width: 12; height: 12
-                                path: Icons.arrowDown
+                                path: Icons.chevronDown
                                 color: Theme.surfaceContentVariant
                             }
                         }
@@ -1079,28 +2193,75 @@ Item {
                             onClicked: sortMenu.open()
                         }
 
-                        Menu {
+                        Popup {
                             id: sortMenu
-                            y: sortPill.height + 4
-                            MenuItem {
-                                text: qsTr("Relevance")
-                                onTriggered: { page.sortBy = "relevance"; page.triggerSearch(true) }
+                            y: sortPill.height + 6
+                            x: sortPill.width - width
+                            width: 190
+                            padding: 6
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                            background: Rectangle {
+                                radius: Theme.radiusMd
+                                color: Theme.surfaceContainerHigh
+                                border.width: 1
+                                border.color: Theme.outlineVariant
                             }
-                            MenuItem {
-                                text: qsTr("Downloads")
-                                onTriggered: { page.sortBy = "downloads"; page.triggerSearch(true) }
-                            }
-                            MenuItem {
-                                text: qsTr("Popularity / Likes")
-                                onTriggered: { page.sortBy = "follows"; page.triggerSearch(true) }
-                            }
-                            MenuItem {
-                                text: qsTr("Recently Updated")
-                                onTriggered: { page.sortBy = "updated"; page.triggerSearch(true) }
-                            }
-                            MenuItem {
-                                text: qsTr("Newest")
-                                onTriggered: { page.sortBy = "newest"; page.triggerSearch(true) }
+
+                            contentItem: Column {
+                                spacing: 2
+
+                                Repeater {
+                                    model: [
+                                        { id: "relevance", label: qsTr("Relevance") },
+                                        { id: "downloads", label: qsTr("Downloads") },
+                                        { id: "follows", label: qsTr("Popularity / Likes") },
+                                        { id: "updated", label: qsTr("Recently Updated") },
+                                        { id: "newest", label: qsTr("Newest") }
+                                    ]
+
+                                    Rectangle {
+                                        required property var modelData
+                                        readonly property bool isSel: page.sortBy === modelData.id
+                                        width: parent.width
+                                        height: 32
+                                        radius: Theme.radiusSm
+                                        color: sortItemMouse.containsMouse
+                                            ? Theme.surfaceContainerHighest
+                                            : (isSel ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14) : "transparent")
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+                                            Txt {
+                                                Layout.fillWidth: true
+                                                role: "bodySmall"
+                                                font.weight: parent.parent.isSel ? Font.DemiBold : Font.Normal
+                                                text: modelData.label
+                                                color: parent.parent.isSel ? Theme.primary : Theme.surfaceContent
+                                            }
+                                            Icon {
+                                                width: 12; height: 12
+                                                visible: parent.parent.isSel
+                                                path: Icons.check
+                                                color: Theme.primary
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: sortItemMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                page.sortBy = modelData.id
+                                                page.triggerSearch(true)
+                                                sortMenu.close()
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1133,6 +2294,17 @@ Item {
                     spacing: 10
                     boundsBehavior: Flickable.StopAtBounds
                     model: page.searchResults
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                        width: 4
+                        background: Item {}
+                        contentItem: Rectangle {
+                            implicitWidth: 4
+                            radius: 2
+                            color: parent.pressed ? Theme.primary : (parent.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.55))
+                        }
+                    }
 
                     // Empty / Loading state overlay
                     Item {
@@ -1173,7 +2345,7 @@ Item {
                         required property var modelData
                         required property int index
 
-                        width: cardsList.width
+                        width: cardsList.width - 12
                         height: 124
                         radius: 12
                         clip: true
@@ -1500,44 +2672,6 @@ Item {
                             }
                         }
                     }
-                }
-
-                // Pagination Row
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    visible: page.totalResults > page.pageSize
-
-                    Item { Layout.fillWidth: true }
-
-                    Button {
-                        text: qsTr("Previous")
-                        variant: "outline"
-                        size: "sm"
-                        enabled: page.currentPage > 1
-                        onClicked: {
-                            page.currentPage--
-                            page.triggerSearch(false)
-                        }
-                    }
-
-                    Txt {
-                        role: "bodySmall"
-                        text: qsTr("Page %1 of %2").arg(page.currentPage).arg(Math.max(1, Math.ceil(page.totalResults / page.pageSize)))
-                    }
-
-                    Button {
-                        text: qsTr("Next")
-                        variant: "outline"
-                        size: "sm"
-                        enabled: page.hasMore || (page.currentPage * page.pageSize < page.totalResults)
-                        onClicked: {
-                            page.currentPage++
-                            page.triggerSearch(false)
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
                 }
             }
         }
@@ -2718,16 +3852,72 @@ Item {
                         }
                     }
 
-                    Menu {
+                    Popup {
                         id: modalInstanceMenu
-                        Repeater {
-                            model: page.rawInstances
-                            MenuItem {
-                                required property var modelData
-                                text: modelData.name + " (" + modelData.mc_version + " - " + modelData.loader + ")"
-                                onTriggered: {
-                                    page.selectedInstanceId = modelData.id
-                                    reviewModal.resolveDependencies()
+                        y: parent.height + 6
+                        x: parent.width - width
+                        width: 260
+                        padding: 6
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        background: Rectangle {
+                            radius: Theme.radiusMd
+                            color: Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+                        }
+
+                        contentItem: Column {
+                            spacing: 2
+
+                            Repeater {
+                                model: page.rawInstances
+                                Rectangle {
+                                    required property var modelData
+                                    readonly property bool isSel: page.selectedInstanceId === modelData.id
+                                    width: parent.width
+                                    height: 34
+                                    radius: Theme.radiusSm
+                                    color: mInstMouse.containsMouse
+                                        ? Theme.surfaceContainerHighest
+                                        : (isSel ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14) : "transparent")
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+                                        Txt {
+                                            Layout.fillWidth: true
+                                            role: "bodySmall"
+                                            text: modelData.name
+                                            color: parent.parent.isSel ? Theme.primary : Theme.surfaceContent
+                                            elide: Text.ElideRight
+                                        }
+                                        Txt {
+                                            role: "caption"
+                                            muted: true
+                                            text: modelData.mc_version + " · " + modelData.loader
+                                        }
+                                        Icon {
+                                            width: 12; height: 12
+                                            visible: parent.parent.isSel
+                                            path: Icons.check
+                                            color: Theme.primary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: mInstMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            page.selectedInstanceId = modelData.id
+                                            reviewModal.resolveDependencies()
+                                            modalInstanceMenu.close()
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -69,7 +69,11 @@ pub struct ExploreSearchQuery {
     #[serde(default = "default_content_type")]
     pub content_type: String, // "mod", "modpack", "resourcepack", "shader", "datapack"
     pub game_version: Option<String>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
     pub loader: Option<String>,
+    #[serde(default)]
+    pub loaders: Vec<String>,
     pub category: Option<String>,
     #[serde(default = "default_sort")]
     pub sort: String, // "relevance", "downloads", "follows", "updated", "newest"
@@ -80,6 +84,23 @@ pub struct ExploreSearchQuery {
     pub instance_id: Option<String>,
     #[serde(default)]
     pub request_id: u64,
+    // Modrinth-style advanced sidebar filters
+    #[serde(default)]
+    pub exclude_loaders: Vec<String>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub exclude_categories: Vec<String>,
+    #[serde(default)]
+    pub environments: Vec<String>, // "client", "server"
+    #[serde(default)]
+    pub depends_on: Vec<String>, // project IDs / slugs
+    #[serde(default)]
+    pub open_source: bool,
+    #[serde(default)]
+    pub additional_files: bool,
+    #[serde(default)]
+    pub exclude_disclosures: Vec<String>,
 }
 
 fn default_source() -> String {

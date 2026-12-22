@@ -45,22 +45,56 @@ fn effective_loader<'a>(content_type: &str, loader: Option<&'a str>) -> &'a str 
     }
 }
 
+fn sorted_joined(items: &[String]) -> String {
+    let mut v: Vec<String> = items
+        .iter()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    v.sort();
+    v.dedup();
+    v.join(",")
+}
+
 fn build_cache_key(query: &ExploreSearchQuery) -> String {
     let ct = normalize_content_type(&query.content_type);
-    let ldr = effective_loader(ct, query.loader.as_deref()).to_lowercase();
-    let ver = query
+    let ldr = if matches!(ct, "mod" | "modpack") {
+        let mut inc_loaders: Vec<String> = query.loaders.clone();
+        if let Some(l) = query.loader.as_deref() {
+            let eff = effective_loader(ct, Some(l));
+            if !eff.is_empty() {
+                inc_loaders.push(eff.to_string());
+            }
+        }
+        sorted_joined(&inc_loaders)
+    } else {
+        String::new()
+    };
+    let ex_ldr = if matches!(ct, "mod" | "modpack") {
+        sorted_joined(&query.exclude_loaders)
+    } else {
+        String::new()
+    };
+    let mut vers = query.game_versions.clone();
+    if let Some(v) = query
         .game_version
         .as_deref()
         .filter(|v| !v.is_empty() && *v != "all")
-        .unwrap_or("");
-    let cat = query
-        .category
-        .as_deref()
-        .filter(|c| !c.is_empty() && *c != "all")
-        .unwrap_or("")
-        .to_lowercase();
+    {
+        vers.push(v.to_string());
+    }
+    let ver = sorted_joined(&vers);
+    let mut inc_cats = query.categories.clone();
+    if let Some(c) = query.category.as_deref().filter(|c| !c.is_empty() && *c != "all") {
+        inc_cats.push(c.to_string());
+    }
+    let cat = sorted_joined(&inc_cats);
+    let ex_cat = sorted_joined(&query.exclude_categories);
+    let envs = sorted_joined(&query.environments);
+    let deps = sorted_joined(&query.depends_on);
+    let discs = sorted_joined(&query.exclude_disclosures);
     format!(
-        "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         query.source.to_lowercase(),
         ct,
         query.query.trim().to_lowercase(),
@@ -69,7 +103,14 @@ fn build_cache_key(query: &ExploreSearchQuery) -> String {
         query.page_size,
         ver,
         ldr,
+        ex_ldr,
         cat,
+        ex_cat,
+        envs,
+        deps,
+        if query.open_source { "1" } else { "0" },
+        if query.additional_files { "1" } else { "0" },
+        discs,
     )
 }
 

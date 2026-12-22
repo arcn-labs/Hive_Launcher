@@ -89,7 +89,7 @@ pub struct MrDependency {
 
 pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
     let client = get_client();
-    let limit = query.page_size.clamp(1, 50);
+    let limit = query.page_size.clamp(1, 100);
     let offset = (query.page.saturating_sub(1) as u64) * (limit as u64);
 
     let mut facets: Vec<Vec<String>> = Vec::new();
@@ -105,26 +105,125 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
     };
     facets.push(vec![format!("project_type:{project_type}")]);
 
+    let mut version_facets: Vec<String> = Vec::new();
     if let Some(v) = &query.game_version {
-        if !v.is_empty() && v != "all" {
-            facets.push(vec![format!("versions:{v}")]);
+        let trimmed = v.trim();
+        if !trimmed.is_empty() && trimmed != "all" {
+            let f = format!("versions:{trimmed}");
+            if !version_facets.contains(&f) {
+                version_facets.push(f);
+            }
         }
+    }
+    for v in &query.game_versions {
+        let trimmed = v.trim();
+        if !trimmed.is_empty() && trimmed != "all" {
+            let f = format!("versions:{trimmed}");
+            if !version_facets.contains(&f) {
+                version_facets.push(f);
+            }
+        }
+    }
+    if !version_facets.is_empty() {
+        facets.push(version_facets);
     }
 
     // Loader facets (fabric/forge/neoforge/quilt) only apply to mods and modpacks.
     // Sending them for resourcepacks/datapacks/shaders eliminates nearly all results.
     let supports_mod_loader = matches!(project_type, "mod" | "modpack");
     if supports_mod_loader {
+        let mut inc_loaders: Vec<String> = Vec::new();
         if let Some(l) = &query.loader {
-            if !l.is_empty() && l != "all" && l != "vanilla" {
-                facets.push(vec![format!("categories:{}", l.to_lowercase())]);
+            let trimmed = l.trim().to_lowercase();
+            if !trimmed.is_empty() && trimmed != "all" && trimmed != "vanilla" {
+                let f = format!("categories:{trimmed}");
+                if !inc_loaders.contains(&f) {
+                    inc_loaders.push(f);
+                }
+            }
+        }
+        for l in &query.loaders {
+            let trimmed = l.trim().to_lowercase();
+            if !trimmed.is_empty() && trimmed != "all" && trimmed != "vanilla" {
+                let f = format!("categories:{trimmed}");
+                if !inc_loaders.contains(&f) {
+                    inc_loaders.push(f);
+                }
+            }
+        }
+        if !inc_loaders.is_empty() {
+            facets.push(inc_loaders);
+        }
+        for ex_l in &query.exclude_loaders {
+            let trimmed = ex_l.trim().to_lowercase();
+            if !trimmed.is_empty() {
+                facets.push(vec![format!("categories!={trimmed}")]);
             }
         }
     }
 
+    // Category include filters (OR-compatible single facet or AND per chip)
+    let mut include_cats: Vec<String> = Vec::new();
     if let Some(c) = &query.category {
-        if !c.is_empty() && c != "all" {
-            facets.push(vec![format!("categories:{}", c.to_lowercase())]);
+        let trimmed = c.trim().to_lowercase();
+        if !trimmed.is_empty() && trimmed != "all" {
+            include_cats.push(trimmed);
+        }
+    }
+    for c in &query.categories {
+        let trimmed = c.trim().to_lowercase();
+        if !trimmed.is_empty() && trimmed != "all" && !include_cats.contains(&trimmed) {
+            include_cats.push(trimmed);
+        }
+    }
+    for c in include_cats {
+        facets.push(vec![format!("categories:{c}")]);
+    }
+
+    // Category exclude filters
+    for ex_c in &query.exclude_categories {
+        let trimmed = ex_c.trim().to_lowercase();
+        if !trimmed.is_empty() {
+            facets.push(vec![format!("categories!={trimmed}")]);
+        }
+    }
+
+    // Environment filters (client / server)
+    for env in &query.environments {
+        match env.to_lowercase().as_str() {
+            "client" => facets.push(vec![
+                "client_side:required".to_string(),
+                "client_side:optional".to_string(),
+            ]),
+            "server" => facets.push(vec![
+                "server_side:required".to_string(),
+                "server_side:optional".to_string(),
+            ]),
+            _ => {}
+        }
+    }
+
+    // Depends on (required dependency project IDs)
+    for dep in &query.depends_on {
+        let trimmed = dep.trim();
+        if !trimmed.is_empty() {
+            facets.push(vec![format!("required_dependency_project_ids:{trimmed}")]);
+        }
+    }
+
+    // Project details
+    if query.open_source {
+        facets.push(vec!["open_source:true".to_string()]);
+    }
+    if query.additional_files {
+        facets.push(vec!["file_types:any".to_string()]);
+    }
+
+    // Disclosure exclusions
+    for disc in &query.exclude_disclosures {
+        let trimmed = disc.trim().to_lowercase();
+        if !trimmed.is_empty() {
+            facets.push(vec![format!("disclosure_types!={trimmed}")]);
         }
     }
 

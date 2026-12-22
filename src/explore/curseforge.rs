@@ -151,7 +151,7 @@ fn cf_loader_id(loader: &str) -> Option<u32> {
 
 pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
     let client = get_client();
-    let limit = query.page_size.clamp(1, 50);
+    let limit = query.page_size.clamp(1, 100);
     let index = (query.page.saturating_sub(1) as u64) * (limit as u64);
 
     // CurseForge Core API enforces index + pageSize <= 10,000
@@ -187,49 +187,105 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
         _ => 2,           // Popularity (matches CurseForge default high-signal ordering)
     };
 
-    let mut req = client
-        .get(format!("{CURSEFORGE_API_URL}/mods/search"))
-        .query(&[
-            ("gameId", CURSEFORGE_GAME_ID.to_string()),
-            ("classId", class_id.to_string()),
-            ("pageSize", limit.to_string()),
-            ("index", index.to_string()),
-            ("sortField", sort_field.to_string()),
-            ("sortOrder", "desc".to_string()),
-        ]);
+    // Build reusable query parameters for CurseForge Core API (max 50 per single request)
+    let trimmed = query.query.trim().to_string();
+    let effective_version = query
+        .game_version
+        .as_deref()
+        .filter(|v| !v.is_empty() && *v != "all")
+        .or_else(|| {
+            query
+                .game_versions
+                .iter()
+                .map(|s| s.as_str())
+                .find(|v| !v.is_empty() && *v != "all")
+        })
+        .map(|s| s.to_string());
 
-    let trimmed = query.query.trim();
-    if !trimmed.is_empty() {
-        req = req.query(&[("searchFilter", trimmed)]);
-    }
-
-    if let Some(v) = &query.game_version {
-        if !v.is_empty() && v != "all" {
-            req = req.query(&[("gameVersion", v)]);
-        }
-    }
-
-    // modLoaderType ONLY applies to Mods (6) and Modpacks (4471).
-    // Sending it for Resource Packs (12), Shaders (6552), or Data Packs (6945) returns 0 results.
     let supports_mod_loader = matches!(normalized_type, "mod" | "modpack");
+    let mut loader_ids: Vec<u32> = Vec::new();
     if supports_mod_loader {
         if let Some(l) = &query.loader {
             if let Some(lid) = cf_loader_id(l) {
-                req = req.query(&[("modLoaderType", lid.to_string())]);
+                if !loader_ids.contains(&lid) {
+                    loader_ids.push(lid);
+                }
+            }
+        }
+        for l in &query.loaders {
+            if let Some(lid) = cf_loader_id(l) {
+                if !loader_ids.contains(&lid) {
+                    loader_ids.push(lid);
+                }
             }
         }
     }
 
-    let res = req.send().await.context("failed to reach CurseForge API")?;
-    let status = res.status();
-    if !status.is_success() {
-        let body = res.text().await.unwrap_or_default();
-        anyhow::bail!("CurseForge API returned HTTP {status}: {body}");
-    }
-    let cf_res: CfPaged<Vec<CfMod>> = res.json().await.context("parse CurseForge search result")?;
+    let fetch_chunk = |chunk_index: u64, chunk_size: u32| {
+        let mut req = client
+            .get(format!("{CURSEFORGE_API_URL}/mods/search"))
+            .query(&[
+                ("gameId", CURSEFORGE_GAME_ID.to_string()),
+                ("classId", class_id.to_string()),
+                ("pageSize", chunk_size.to_string()),
+                ("index", chunk_index.to_string()),
+                ("sortField", sort_field.to_string()),
+                ("sortOrder", "desc".to_string()),
+            ]);
 
-    let items: Vec<ContentItem> = cf_res
-        .data
+        if !trimmed.is_empty() {
+            req = req.query(&[("searchFilter", trimmed.as_str())]);
+        }
+        if let Some(v) = effective_version.as_deref() {
+            req = req.query(&[("gameVersion", v)]);
+        }
+        if loader_ids.len() == 1 {
+            req = req.query(&[("modLoaderType", loader_ids[0].to_string())]);
+        } else if loader_ids.len() > 1 {
+            let json = serde_json::to_string(&loader_ids).unwrap_or_default();
+            req = req.query(&[("modLoaderTypes", json)]);
+        }
+
+        async move {
+            let res = req.send().await.context("failed to reach CurseForge API")?;
+            let status = res.status();
+            if !status.is_success() {
+                let body = res.text().await.unwrap_or_default();
+                anyhow::bail!("CurseForge API returned HTTP {status}: {body}");
+            }
+            let cf_res: CfPaged<Vec<CfMod>> =
+                res.json().await.context("parse CurseForge search result")?;
+            Ok::<CfPaged<Vec<CfMod>>, anyhow::Error>(cf_res)
+        }
+    };
+
+    let (raw_mods, raw_total) = if limit <= 50 {
+        let r = fetch_chunk(index, limit).await?;
+        (r.data, r.pagination.total_count)
+    } else {
+        // CurseForge caps single requests at 50; fetch 2 chunks in parallel for 51..=100
+        let first_size = 50u32;
+        let second_size = (limit - first_size).min(50);
+        let second_index = index + first_size as u64;
+        if second_index < 10_000 {
+            let (r1, r2) = tokio::join!(
+                fetch_chunk(index, first_size),
+                fetch_chunk(second_index, second_size)
+            );
+            let r1 = r1?;
+            let total_count = r1.pagination.total_count;
+            let mut mods = r1.data;
+            if let Ok(r2) = r2 {
+                mods.extend(r2.data);
+            }
+            (mods, total_count)
+        } else {
+            let r = fetch_chunk(index, first_size).await?;
+            (r.data, r.pagination.total_count)
+        }
+    };
+
+    let items: Vec<ContentItem> = raw_mods
         .into_iter()
         .map(|m| {
             let icon_url = m
@@ -284,7 +340,7 @@ pub async fn search(query: &ExploreSearchQuery) -> Result<SearchPageResult> {
         })
         .collect();
 
-    let total = cf_res.pagination.total_count.min(10_000);
+    let total = raw_total.min(10_000);
     let next_index = index + (items.len() as u64);
     let has_more = next_index < total && next_index < 10_000 && !items.is_empty();
 
