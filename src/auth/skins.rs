@@ -555,7 +555,7 @@ pub async fn fetch_profile_skins(account: &MinecraftAccount) -> ProfileSkinsPayl
         official_capes,
         custom_capes,
         custom_skins,
-        bundled_count: 99,
+        bundled_count: bundled_modrinth_skins().len(),
         error_message,
     }
 }
@@ -644,13 +644,38 @@ pub async fn apply_skin(
 
     let mut store = load_store();
     let state = store.accounts.entry(account.id.to_string()).or_default();
-    state.selected_skin_key = Some(skin_key.to_string());
-    state.selected_skin_url = Some(result_url.clone());
-    state.selected_variant = if variant.eq_ignore_ascii_case("slim") {
+    let norm_var = if variant.eq_ignore_ascii_case("slim") {
         "slim".to_string()
     } else {
         "classic".to_string()
     };
+    // Preserve previous/newly-applied skin in saved list so users can keep multiple saved skins!
+    if !skin_key.is_empty() && !state.custom_skins.iter().any(|s| s.key == skin_key) {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+        let data_url = format!("data:image/png;base64,{b64}");
+        let preview_url = ensure_skin_thumb_cached(skin_key, &data_url, &norm_var);
+        let nice_name = bundled_modrinth_skins()
+            .into_iter()
+            .find(|s| s.key == skin_key)
+            .map(|s| s.name)
+            .unwrap_or_else(|| "Saved Skin".to_string());
+        state.custom_skins.insert(
+            0,
+            SkinEntry {
+                key: skin_key.to_string(),
+                name: nice_name,
+                section: "Saved skins".to_string(),
+                variant: norm_var.clone(),
+                texture: data_url,
+                preview_url,
+                locked: false,
+                source: "saved".to_string(),
+            },
+        );
+    }
+    state.selected_skin_key = Some(skin_key.to_string());
+    state.selected_skin_url = Some(result_url.clone());
+    state.selected_variant = norm_var;
     save_store(&store);
     Ok(result_url)
 }
@@ -809,4 +834,453 @@ pub fn remove_custom_cape(account: &MinecraftAccount, cape_id: &str) {
         }
         save_store(&store);
     }
+}
+
+// ============================================================
+// REAL Z-BUFFERED 3D MINECRAFT CHARACTER RASTERIZER
+// ============================================================
+
+#[derive(Clone, Copy)]
+struct V3 {
+    x: f32,
+    y: f32,
+    z: f32,
+}
+
+impl V3 {
+    const fn new(x: f32, y: f32, z: f32) -> Self {
+        Self { x, y, z }
+    }
+    fn sub(self, o: V3) -> V3 {
+        V3::new(self.x - o.x, self.y - o.y, self.z - o.z)
+    }
+    fn cross(self, o: V3) -> V3 {
+        V3::new(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
+    }
+    fn dot(self, o: V3) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
+    fn norm(self) -> V3 {
+        let len = (self.x * self.x + self.y * self.y + self.z * self.z).sqrt().max(1e-6);
+        V3::new(self.x / len, self.y / len, self.z / len)
+    }
+    fn rotate_yx(self, yaw: f32, pitch: f32) -> V3 {
+        let (sy, cy) = yaw.sin_cos();
+        let x1 = self.x * cy + self.z * sy;
+        let z1 = -self.x * sy + self.z * cy;
+        let (sp, cp) = pitch.sin_cos();
+        let y2 = self.y * cp - z1 * sp;
+        let z2 = self.y * sp + z1 * cp;
+        V3::new(x1, y2, z2)
+    }
+}
+
+struct Quad3D {
+    verts: [V3; 4],
+    uvs: [(f32, f32); 4],
+}
+
+fn box_quads(
+    cx: f32,
+    cy: f32,
+    cz: f32,
+    w: f32,
+    h: f32,
+    d: f32,
+    inflate: f32,
+    u: u32,
+    v: u32,
+    tw: u32,
+    th: u32,
+    td: u32,
+) -> [Quad3D; 6] {
+    let hw = w * 0.5 + inflate;
+    let hh = h * 0.5 + inflate;
+    let hd = d * 0.5 + inflate;
+    let p = |sx: f32, sy: f32, sz: f32| V3::new(cx + sx * hw, cy + sy * hh, cz + sz * hd);
+
+    let (fu, fv, ftw, fth, ftd) = (u as f32, v as f32, tw as f32, th as f32, td as f32);
+    // Standard Minecraft box net layout
+    [
+        // Front (+Z)
+        Quad3D {
+            verts: [p(-1.0, 1.0, 1.0), p(1.0, 1.0, 1.0), p(1.0, -1.0, 1.0), p(-1.0, -1.0, 1.0)],
+            uvs: [(fu + ftd, fv + ftd), (fu + ftd + ftw, fv + ftd), (fu + ftd + ftw, fv + ftd + fth), (fu + ftd, fv + ftd + fth)],
+        },
+        // Back (-Z)
+        Quad3D {
+            verts: [p(1.0, 1.0, -1.0), p(-1.0, 1.0, -1.0), p(-1.0, -1.0, -1.0), p(1.0, -1.0, -1.0)],
+            uvs: [(fu + ftd + ftw + ftd, fv + ftd), (fu + ftd + ftw + ftd + ftw, fv + ftd), (fu + ftd + ftw + ftd + ftw, fv + ftd + fth), (fu + ftd + ftw + ftd, fv + ftd + fth)],
+        },
+        // Right (-X)
+        Quad3D {
+            verts: [p(-1.0, 1.0, -1.0), p(-1.0, 1.0, 1.0), p(-1.0, -1.0, 1.0), p(-1.0, -1.0, -1.0)],
+            uvs: [(fu, fv + ftd), (fu + ftd, fv + ftd), (fu + ftd, fv + ftd + fth), (fu, fv + ftd + fth)],
+        },
+        // Left (+X)
+        Quad3D {
+            verts: [p(1.0, 1.0, 1.0), p(1.0, 1.0, -1.0), p(1.0, -1.0, -1.0), p(1.0, -1.0, 1.0)],
+            uvs: [(fu + ftd + ftw, fv + ftd), (fu + ftd + ftw + ftd, fv + ftd), (fu + ftd + ftw + ftd, fv + ftd + fth), (fu + ftd + ftw, fv + ftd + fth)],
+        },
+        // Top (+Y)
+        Quad3D {
+            verts: [p(-1.0, 1.0, -1.0), p(1.0, 1.0, -1.0), p(1.0, 1.0, 1.0), p(-1.0, 1.0, 1.0)],
+            uvs: [(fu + ftd, fv), (fu + ftd + ftw, fv), (fu + ftd + ftw, fv + ftd), (fu + ftd, fv + ftd)],
+        },
+        // Bottom (-Y)
+        Quad3D {
+            verts: [p(-1.0, -1.0, 1.0), p(1.0, -1.0, 1.0), p(1.0, -1.0, -1.0), p(-1.0, -1.0, -1.0)],
+            uvs: [(fu + ftd + ftw, fv), (fu + ftd + ftw + ftw, fv), (fu + ftd + ftw + ftw, fv + ftd), (fu + ftd + ftw, fv + ftd)],
+        },
+    ]
+}
+
+fn rasterize_quad(
+    img: &mut RgbaImage,
+    zbuf: &mut [f32],
+    tex: &RgbaImage,
+    quad: &Quad3D,
+    yaw: f32,
+    pitch: f32,
+    cam_dist: f32,
+    focal: f32,
+    alpha_test: bool,
+) {
+    let w = img.width() as i32;
+    let h = img.height() as i32;
+    let cx = w as f32 * 0.5;
+    let cy = h as f32 * 0.52;
+
+    let rv: [V3; 4] = [
+        quad.verts[0].rotate_yx(yaw, pitch),
+        quad.verts[1].rotate_yx(yaw, pitch),
+        quad.verts[2].rotate_yx(yaw, pitch),
+        quad.verts[3].rotate_yx(yaw, pitch),
+    ];
+
+    // Directional face normal & soft lighting
+    let normal = rv[1].sub(rv[0]).cross(rv[3].sub(rv[0])).norm();
+    let light_dir = V3::new(-0.35, 0.55, 0.78).norm();
+    let shade = 0.62 + 0.38 * normal.dot(light_dir).max(0.0);
+
+    // Project both triangles (0,1,2) and (0,2,3)
+    let proj = |p: V3| -> (f32, f32, f32) {
+        let z = cam_dist - p.z;
+        let inv_z = if z > 0.5 { focal / z } else { focal / 0.5 };
+        (cx + p.x * inv_z, cy - p.y * inv_z, z)
+    };
+    let sp = [proj(rv[0]), proj(rv[1]), proj(rv[2]), proj(rv[3])];
+
+    let tris = [(0usize, 1usize, 2usize), (0usize, 2usize, 3usize)];
+    let (tex_w, tex_h) = tex.dimensions();
+
+    for (i0, i1, i2) in tris {
+        let (x0, y0, z0) = sp[i0];
+        let (x1, y1, z1) = sp[i1];
+        let (x2, y2, z2) = sp[i2];
+        let area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+        if area.abs() < 0.001 {
+            continue;
+        }
+        let inv_area = 1.0 / area;
+
+        let min_x = x0.min(x1).min(x2).floor().max(0.0) as i32;
+        let max_x = x0.max(x1).max(x2).ceil().min((w - 1) as f32) as i32;
+        let min_y = y0.min(y1).min(y2).floor().max(0.0) as i32;
+        let max_y = y0.max(y1).max(y2).ceil().min((h - 1) as f32) as i32;
+
+        let (u0, v0) = quad.uvs[i0];
+        let (u1, v1) = quad.uvs[i1];
+        let (u2, v2) = quad.uvs[i2];
+
+        for py in min_y..=max_y {
+            let fy = py as f32 + 0.5;
+            for px in min_x..=max_x {
+                let fx = px as f32 + 0.5;
+                let w0 = ((x1 - fx) * (y2 - fy) - (y1 - fy) * (x2 - fx)) * inv_area;
+                let w1 = ((x2 - fx) * (y0 - fy) - (y2 - fy) * (x0 - fx)) * inv_area;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < -0.0005 || w1 < -0.0005 || w2 < -0.0005 {
+                    continue;
+                }
+                let depth = w0 * z0 + w1 * z1 + w2 * z2;
+                let idx = (py * w + px) as usize;
+                if depth >= zbuf[idx] {
+                    continue;
+                }
+                let tu = (w0 * u0 + w1 * u1 + w2 * u2).floor() as i32;
+                let tv = (w0 * v0 + w1 * v1 + w2 * v2).floor() as i32;
+                if tu < 0 || tv < 0 || tu >= tex_w as i32 || tv >= tex_h as i32 {
+                    continue;
+                }
+                let p = tex.get_pixel(tu as u32, tv as u32);
+                if p[3] < if alpha_test { 128 } else { 16 } {
+                    continue;
+                }
+                zbuf[idx] = depth;
+                let r = (p[0] as f32 * shade).clamp(0.0, 255.0) as u8;
+                let g = (p[1] as f32 * shade).clamp(0.0, 255.0) as u8;
+                let b = (p[2] as f32 * shade).clamp(0.0, 255.0) as u8;
+                img.put_pixel(px as u32, py as u32, Rgba([r, g, b, 255]));
+            }
+        }
+    }
+}
+
+/// Render a true 3D Minecraft character (+ optional cape on back) at any yaw/pitch angle.
+/// Returns a base64 PNG data URL (`data:image/png;base64,...`).
+pub fn render_skin_3d_bytes(
+    skin_bytes: &[u8],
+    slim: bool,
+    cape_bytes: Option<&[u8]>,
+    yaw_deg: f32,
+    pitch_deg: f32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>> {
+    let skin = image::load_from_memory(skin_bytes)
+        .context("Decoding skin PNG for 3D render")?
+        .to_rgba8();
+    let modern = skin.height() >= 64;
+    let arm_w: u32 = if slim { 3 } else { 4 };
+    let arm_wf = arm_w as f32;
+
+    let mut out = RgbaImage::new(width, height);
+    let mut zbuf = vec![f32::INFINITY; (width * height) as usize];
+
+    let yaw = yaw_deg.to_radians();
+    let pitch = pitch_deg.clamp(-65.0, 65.0).to_radians();
+    let cam_dist = 64.0;
+    let focal = (height as f32) * 1.65;
+
+    // Minecraft character coordinates (Y up, centered around waist/torso)
+    let mut inner_quads: Vec<Quad3D> = Vec::with_capacity(36);
+    let mut outer_quads: Vec<Quad3D> = Vec::with_capacity(36);
+
+    // Head (8x8x8) + Hat
+    inner_quads.extend(box_quads(0.0, 12.0, 0.0, 8.0, 8.0, 8.0, 0.0, 0, 0, 8, 8, 8));
+    outer_quads.extend(box_quads(0.0, 12.0, 0.0, 8.0, 8.0, 8.0, 0.45, 32, 0, 8, 8, 8));
+    // Torso (8x12x4) + Jacket
+    inner_quads.extend(box_quads(0.0, 2.0, 0.0, 8.0, 12.0, 4.0, 0.0, 16, 16, 8, 12, 4));
+    if modern {
+        outer_quads.extend(box_quads(0.0, 2.0, 0.0, 8.0, 12.0, 4.0, 0.25, 16, 32, 8, 12, 4));
+    }
+    // Right Arm (-X) + Sleeve
+    let ax = 4.0 + arm_wf * 0.5;
+    inner_quads.extend(box_quads(-ax, 2.0, 0.0, arm_wf, 12.0, 4.0, 0.0, 40, 16, arm_w, 12, 4));
+    if modern {
+        outer_quads.extend(box_quads(-ax, 2.0, 0.0, arm_wf, 12.0, 4.0, 0.25, 40, 32, arm_w, 12, 4));
+    }
+    // Left Arm (+X) + Sleeve
+    if modern {
+        inner_quads.extend(box_quads(ax, 2.0, 0.0, arm_wf, 12.0, 4.0, 0.0, 32, 48, arm_w, 12, 4));
+        outer_quads.extend(box_quads(ax, 2.0, 0.0, arm_wf, 12.0, 4.0, 0.25, 48, 48, arm_w, 12, 4));
+    } else {
+        inner_quads.extend(box_quads(ax, 2.0, 0.0, arm_wf, 12.0, 4.0, 0.0, 40, 16, arm_w, 12, 4));
+    }
+    // Right Leg (-X) + Pants
+    inner_quads.extend(box_quads(-2.0, -10.0, 0.0, 4.0, 12.0, 4.0, 0.0, 0, 16, 4, 12, 4));
+    if modern {
+        outer_quads.extend(box_quads(-2.0, -10.0, 0.0, 4.0, 12.0, 4.0, 0.25, 0, 32, 4, 12, 4));
+    }
+    // Left Leg (+X) + Pants
+    if modern {
+        inner_quads.extend(box_quads(2.0, -10.0, 0.0, 4.0, 12.0, 4.0, 0.0, 16, 48, 4, 12, 4));
+        outer_quads.extend(box_quads(2.0, -10.0, 0.0, 4.0, 12.0, 4.0, 0.25, 0, 48, 4, 12, 4));
+    } else {
+        inner_quads.extend(box_quads(2.0, -10.0, 0.0, 4.0, 12.0, 4.0, 0.0, 0, 16, 4, 12, 4));
+    }
+
+    for q in &inner_quads {
+        rasterize_quad(&mut out, &mut zbuf, &skin, q, yaw, pitch, cam_dist, focal, false);
+    }
+    for q in &outer_quads {
+        rasterize_quad(&mut out, &mut zbuf, &skin, q, yaw, pitch, cam_dist, focal, true);
+    }
+
+    // Optional 3D cape hanging on the back (-Z)
+    if let Some(cb) = cape_bytes {
+        if let Ok(cape_img) = image::load_from_memory(cb).map(|i| i.to_rgba8()) {
+            let cape_quads = box_quads(0.0, 0.0, -3.2, 10.0, 16.0, 1.0, 0.0, 0, 0, 10, 16, 1);
+            for q in &cape_quads {
+                rasterize_quad(&mut out, &mut zbuf, &cape_img, q, yaw, pitch, cam_dist, focal, false);
+            }
+        }
+    }
+
+    let mut png_out = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut png_out);
+    out.write_to(&mut cursor, image::ImageFormat::Png)?;
+    Ok(png_out)
+}
+
+/// Load skin/cape bytes from data URL, file://, local path, or HTTP URL.
+async fn load_image_bytes(src: &str) -> Result<Vec<u8>> {
+    if src.starts_with("data:image/") {
+        return decode_data_url_png(src);
+    }
+    if let Some(path) = src.strip_prefix("file://") {
+        return Ok(tokio::fs::read(path).await?);
+    }
+    if std::path::Path::new(src).is_file() {
+        return Ok(tokio::fs::read(src).await?);
+    }
+    if src.starts_with("http") {
+        let client = http_client()?;
+        let resp = client.get(src).send().await?.error_for_status()?;
+        return Ok(resp.bytes().await?.to_vec());
+    }
+    bail!("Unsupported image source: {src}")
+}
+
+/// Convenience helper returning a `data:image/png;base64,...` 3D preview frame.
+pub async fn render_skin_3d_data_url(
+    skin_src: &str,
+    variant: &str,
+    cape_src: &str,
+    yaw_deg: f32,
+    pitch_deg: f32,
+) -> Result<String> {
+    let skin_bytes = load_image_bytes(skin_src).await?;
+    let cape_bytes = if !cape_src.trim().is_empty() {
+        load_image_bytes(cape_src).await.ok()
+    } else {
+        None
+    };
+    let slim = variant.eq_ignore_ascii_case("slim");
+    let png = tokio::task::spawn_blocking(move || {
+        render_skin_3d_bytes(&skin_bytes, slim, cape_bytes.as_deref(), yaw_deg, pitch_deg, 220, 300)
+    })
+    .await??;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+    Ok(format!("data:image/png;base64,{b64}"))
+}
+
+/// Crop a region `(x,y,w,h)` from an image and save as PNG under `dir`. Returns `file://` URL.
+fn crop_save_face(img: &RgbaImage, x: u32, y: u32, w: u32, h: u32, dir: &std::path::Path, name: &str, flip_x: bool) -> String {
+    let dest = dir.join(format!("{name}.png"));
+    let mut sub = RgbaImage::new(w, h);
+    let (iw, ih) = img.dimensions();
+    for oy in 0..h {
+        let sy = (y + oy).min(ih.saturating_sub(1));
+        for ox in 0..w {
+            let sx_off = if flip_x { w - 1 - ox } else { ox };
+            let sx = (x + sx_off).min(iw.saturating_sub(1));
+            sub.put_pixel(ox, oy, *img.get_pixel(sx, sy));
+        }
+    }
+    let _ = sub.save(&dest);
+    format!("file://{}", dest.to_string_lossy())
+}
+
+/// Export crisp per-face PNGs for native 60fps `QtQuick3D` Minecraft skin + cape + elytra viewer.
+pub async fn export_skin_3d_parts(skin_src: &str, variant: &str, cape_src: &str) -> Result<String> {
+    let skin_bytes = load_image_bytes(skin_src).await?;
+    let cape_bytes = if !cape_src.trim().is_empty() {
+        let https_cape = cape_src.replace("http://textures.minecraft.net/", "https://textures.minecraft.net/");
+        match load_image_bytes(&https_cape).await {
+            Ok(b) => Some(b),
+            Err(e) => {
+                tracing::warn!("Failed to load cape texture '{https_cape}': {e}");
+                load_image_bytes(cape_src).await.ok()
+            }
+        }
+    } else {
+        None
+    };
+    let slim = variant.eq_ignore_ascii_case("slim");
+    let hash = short_hash(&format!("{skin_src}|{variant}|{cape_src}"));
+
+    let json = tokio::task::spawn_blocking(move || -> Result<String> {
+        let skin = image::load_from_memory(&skin_bytes)?.to_rgba8();
+        let modern = skin.height() >= 64;
+        let arm_w: u32 = if slim { 3 } else { 4 };
+        let dir = thumbs_dir().join("parts").join(&hash);
+        std::fs::create_dir_all(&dir)?;
+
+        let mut map: HashMap<String, String> = HashMap::new();
+        map.insert("slim".to_string(), if slim { "1" } else { "0" }.to_string());
+        map.insert("modern".to_string(), if modern { "1" } else { "0" }.to_string());
+
+        // Helper for standard 6-face Minecraft box net at (u, v, tw, th, td)
+        let mut add_box = |prefix: &str, u: u32, v: u32, tw: u32, th: u32, td: u32, flip: bool| {
+            map.insert(format!("{prefix}_front"), crop_save_face(&skin, u + td, v + td, tw, th, &dir, &format!("{prefix}_front"), flip));
+            map.insert(format!("{prefix}_back"), crop_save_face(&skin, u + td + tw + td, v + td, tw, th, &dir, &format!("{prefix}_back"), flip));
+            map.insert(format!("{prefix}_right"), crop_save_face(&skin, u, v + td, td, th, &dir, &format!("{prefix}_right"), flip));
+            map.insert(format!("{prefix}_left"), crop_save_face(&skin, u + td + tw, v + td, td, th, &dir, &format!("{prefix}_left"), flip));
+            map.insert(format!("{prefix}_top"), crop_save_face(&skin, u + td, v, tw, td, &dir, &format!("{prefix}_top"), flip));
+            map.insert(format!("{prefix}_bottom"), crop_save_face(&skin, u + td + tw, v, tw, td, &dir, &format!("{prefix}_bottom"), flip));
+        };
+
+        add_box("head", 0, 0, 8, 8, 8, false);
+        add_box("hat", 32, 0, 8, 8, 8, false);
+        add_box("body", 16, 16, 8, 12, 4, false);
+        add_box("rarm", 40, 16, arm_w, 12, 4, false);
+        add_box("rleg", 0, 16, 4, 12, 4, false);
+        if modern {
+            add_box("jacket", 16, 32, 8, 12, 4, false);
+            add_box("rsleeve", 40, 32, arm_w, 12, 4, false);
+            add_box("larm", 32, 48, arm_w, 12, 4, false);
+            add_box("lsleeve", 48, 48, arm_w, 12, 4, false);
+            add_box("rpants", 0, 32, 4, 12, 4, false);
+            add_box("lleg", 16, 48, 4, 12, 4, false);
+            add_box("lpants", 0, 48, 4, 12, 4, false);
+        } else {
+            add_box("larm", 40, 16, arm_w, 12, 4, true);
+            add_box("lleg", 0, 16, 4, 12, 4, true);
+        }
+
+        if let Some(cb) = cape_bytes {
+            if let Ok(cape) = image::load_from_memory(&cb).map(|i| i.to_rgba8()) {
+                let (cw, ch) = cape.dimensions();
+                // Support both standard 64x32 (and HD 2:1 multiples) and compact 22x17 sheets
+                let is_2_1 = cw >= 2 * ch.saturating_sub(2) && cw >= 64;
+                let (sx, sy) = if is_2_1 {
+                    (cw as f32 / 64.0, ch as f32 / 32.0)
+                } else {
+                    (cw as f32 / 22.0, ch as f32 / 17.0)
+                };
+                let sc = |x: f32, y: f32, w: f32, h: f32| -> (u32, u32, u32, u32) {
+                    (
+                        (x * sx).round() as u32,
+                        (y * sy).round() as u32,
+                        (w * sx).round().max(1.0) as u32,
+                        (h * sy).round().max(1.0) as u32,
+                    )
+                };
+
+                map.insert("has_cape".to_string(), "1".to_string());
+                // Exact 6-face Minecraft cape box net from template:
+                // Outside/Back = (1,1,10,16), Inside/Front = (12,1,10,16),
+                // Left = (0,1,1,16), Right = (11,1,1,16), Top = (1,0,10,1), Bottom = (11,0,10,1)
+                let (x, y, w, h) = sc(1.0, 1.0, 10.0, 16.0);
+                map.insert("cape_back".to_string(), crop_save_face(&cape, x, y, w, h, &dir, "cape_back", false));
+                let (x, y, w, h) = sc(12.0, 1.0, 10.0, 16.0);
+                map.insert("cape_front".to_string(), crop_save_face(&cape, x, y, w, h, &dir, "cape_front", false));
+                let (x, y, w, h) = sc(0.0, 1.0, 1.0, 16.0);
+                map.insert("cape_left".to_string(), crop_save_face(&cape, x, y, w, h, &dir, "cape_left", false));
+                let (x, y, w, h) = sc(11.0, 1.0, 1.0, 16.0);
+                map.insert("cape_right".to_string(), crop_save_face(&cape, x, y, w, h, &dir, "cape_right", false));
+                let (x, y, w, h) = sc(1.0, 0.0, 10.0, 1.0);
+                map.insert("cape_top".to_string(), crop_save_face(&cape, x, y, w, h, &dir, "cape_top", false));
+                let (x, y, w, h) = sc(11.0, 0.0, 10.0, 1.0);
+                map.insert("cape_bottom".to_string(), crop_save_face(&cape, x, y, w, h, &dir, "cape_bottom", false));
+
+                // Real Mojang 64x32 Elytra wing texture is at (36, 2, 10, 20) (verified 174/200 opaque pixels;
+                // (24, 2, 10, 20) is empty alpha on official Mojang cape sheets).
+                if is_2_1 {
+                    let (ex, ey, ew, eh) = sc(36.0, 2.0, 10.0, 20.0);
+                    map.insert("elytra".to_string(), crop_save_face(&cape, ex, ey, ew, eh, &dir, "elytra", false));
+                }
+            }
+        }
+        Ok(serde_json::to_string(&map)?)
+    })
+    .await??;
+
+    Ok(json)
 }

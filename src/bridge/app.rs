@@ -56,6 +56,7 @@ pub mod qobject {
         #[qproperty(QString, active_instance_version)]
         #[qproperty(QString, active_instance_loader)]
         #[qproperty(bool, is_launching)]
+        #[qproperty(QString, running_instance_id)]
         #[qproperty(QString, launch_status)]
         #[qproperty(f32, launch_progress)]
         #[qproperty(QString, wallpaper_colors)]
@@ -237,6 +238,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "launchInstance"]
         fn launch_instance(self: Pin<&mut AppController>, id: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "stopInstance"]
+        fn stop_instance(self: Pin<&mut AppController>, id: &QString);
 
         #[qinvokable]
         #[cxx_name = "openInstanceFolder"]
@@ -655,6 +660,34 @@ pub mod qobject {
             message: QString,
         );
 
+        #[qinvokable]
+        #[cxx_name = "renderSkin3D"]
+        fn render_skin_3d(
+            self: Pin<&mut AppController>,
+            skin_src: &QString,
+            variant: &QString,
+            cape_src: &QString,
+            yaw_deg: f32,
+            pitch_deg: f32,
+        );
+
+        #[qsignal]
+        #[cxx_name = "skin3DRendered"]
+        fn skin_3d_rendered(self: Pin<&mut AppController>, data_url: QString);
+
+        #[qinvokable]
+        #[cxx_name = "requestSkin3DParts"]
+        fn request_skin_3d_parts(
+            self: Pin<&mut AppController>,
+            skin_src: &QString,
+            variant: &QString,
+            cape_src: &QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "skin3DPartsReady"]
+        fn skin_3d_parts_ready(self: Pin<&mut AppController>, json: QString);
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
 
@@ -783,6 +816,7 @@ pub struct AppControllerRust {
     pub active_instance_version: QString,
     pub active_instance_loader: QString,
     pub is_launching: bool,
+    pub running_instance_id: QString,
     pub launch_status: QString,
     pub launch_progress: f32,
     pub wallpaper_colors: QString,
@@ -874,6 +908,7 @@ impl Default for AppControllerRust {
             active_instance_version: QString::from("1.21.4"),
             active_instance_loader: QString::from("Fabric"),
             is_launching: false,
+            running_instance_id: QString::from(""),
             launch_status: QString::from("Ready to play"),
             launch_progress: 0.0,
             wallpaper_colors: QString::from(wallpaper_json.as_str()),
@@ -952,6 +987,12 @@ impl cxx_qt::Initialize for qobject::AppController {
         self.as_mut().refresh_instances();
         self.as_mut().fetch_mc_versions();
     }
+}
+
+fn running_pids() -> &'static std::sync::Mutex<std::collections::HashMap<String, u32>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u32>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 impl qobject::AppController {
@@ -1401,15 +1442,19 @@ impl qobject::AppController {
             });
             match crate::instance::launch::launch_instance_process(&inst, &account, &instance_svc, on_progress).await {
                 Ok(mut child) => {
+                    if let Some(pid) = child.id() {
+                        running_pids().lock().unwrap().insert(id_str.clone(), pid);
+                    }
                     let _ = instance_svc.mark_played(&id_str).await;
                     let qt_ok = qt_thread.clone();
                     let name_ok = inst_name.clone();
+                    let id_running = id_str.clone();
                     let _ = qt_ok.queue(move |mut app| {
                         app.as_mut().set_is_launching(false);
+                        app.as_mut().set_running_instance_id(QString::from(id_running.as_str()));
                         app.as_mut().set_launch_progress(1.0);
                         app.as_mut().set_launch_status(QString::from(format!("Running {}", name_ok).as_str()));
                         app.as_mut().refresh_instances();
-                        app.as_mut().toast(QString::from(format!("Launched {}", name_ok).as_str()));
                     });
 
                     // Wait for game exit and log status
@@ -1433,7 +1478,9 @@ impl qobject::AppController {
                                 .await;
                         }
                     }
+                    running_pids().lock().unwrap().remove(&id_str);
                     let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().set_running_instance_id(QString::from(""));
                         app.as_mut().set_launch_status(QString::from(""));
                         app.as_mut().set_launch_progress(0.0);
                     });
@@ -1455,6 +1502,30 @@ impl qobject::AppController {
             }
         });
         true
+    }
+
+    pub fn stop_instance(mut self: Pin<&mut Self>, id: &QString) {
+        let id_str = id.to_string();
+        let pid_opt = running_pids().lock().unwrap().remove(&id_str);
+        if let Some(pid) = pid_opt {
+            #[cfg(windows)]
+            {
+                let _ = std::process::Command::new("taskkill")
+                    .args(["/PID", &pid.to_string(), "/F"])
+                    .spawn();
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = std::process::Command::new("kill")
+                    .args(["-TERM", &pid.to_string()])
+                    .spawn();
+            }
+        }
+        if self.running_instance_id.to_string() == id_str {
+            self.as_mut().set_running_instance_id(QString::from(""));
+            self.as_mut().set_launch_status(QString::from(""));
+            self.as_mut().set_launch_progress(0.0);
+        }
     }
 
     pub fn open_instance_folder(self: Pin<&mut Self>, id: &QString) {
@@ -2719,6 +2790,53 @@ impl qobject::AppController {
                 let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
                 let _ = qt_thread.queue(move |mut app| {
                     app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                });
+            }
+        });
+    }
+
+    pub fn render_skin_3d(
+        self: Pin<&mut Self>,
+        skin_src: &QString,
+        variant: &QString,
+        cape_src: &QString,
+        yaw_deg: f32,
+        pitch_deg: f32,
+    ) {
+        let s_src = skin_src.to_string();
+        let var = variant.to_string();
+        let c_src = cape_src.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            if let Ok(data_url) =
+                crate::auth::skins::render_skin_3d_data_url(&s_src, &var, &c_src, yaw_deg, pitch_deg)
+                    .await
+            {
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().skin_3d_rendered(QString::from(data_url.as_str()));
+                });
+            }
+        });
+    }
+
+    pub fn request_skin_3d_parts(
+        self: Pin<&mut Self>,
+        skin_src: &QString,
+        variant: &QString,
+        cape_src: &QString,
+    ) {
+        let s_src = skin_src.to_string();
+        let var = variant.to_string();
+        let c_src = cape_src.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            if let Ok(json) =
+                crate::auth::skins::export_skin_3d_parts(&s_src, &var, &c_src).await
+            {
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().skin_3d_parts_ready(QString::from(json.as_str()));
                 });
             }
         });

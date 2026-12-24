@@ -1,10 +1,10 @@
 [package]
 name = "nectar"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["ARC", "The Nectar Contributors"]
 description = "A modern, lightning-fast Minecraft launcher crafted with Rust & Qt 6."
-license = "GPL-3.0-or-later"
+license-file = "LICENSE"
 
 [[bin]]
 name = "nectar"

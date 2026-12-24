@@ -1,0 +1,119 @@
+name: Manual Release
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  meta:
+    name: Read version & release notes
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      notes_path: ${{ steps.ver.outputs.notes_path }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        shell: bash
+        run: |
+          FULL=$(grep -m1 '^version\s*=' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          MAJOR_MINOR=$(echo "$FULL" | awk -F. '{print $1 "." $2}')
+          TAG="v${MAJOR_MINOR}"
+          NOTES="release-notes/${TAG}.md"
+          if [ ! -f "$NOTES" ]; then
+            echo "ERROR: Missing release notes file: $NOTES"
+            exit 1
+          fi
+          echo "version=$FULL" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "notes_path=$NOTES" >> "$GITHUB_OUTPUT"
+          echo "Prepared release $TAG (Cargo.toml version $FULL) using $NOTES"
+
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Qt 6 & build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential pkg-config clang \
+            qt6-base-dev qt6-declarative-dev qt6-quick3d-dev \
+            qml6-module-qtquick qml6-module-qtquick-controls \
+            qml6-module-qtquick-layouts qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-effects qml6-module-qtquick3d
+      - name: Build release binary
+        run: cargo build --release
+      - name: Package Linux tar.gz
+        run: |
+          PKG="nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}"
+          mkdir -p "$PKG"
+          cp target/release/nectar "$PKG/"
+          cp README.md "$PKG/"
+          tar -czf "${PKG}.tar.gz" "$PKG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: nectar-*-linux-${{ matrix.arch }}.tar.gz
+
+  build-windows:
+    name: Build Windows (amd64)
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Qt 6 via aqtinstall
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtquick3d'
+      - name: Build release binary
+        run: cargo build --release
+      - name: Deploy Qt DLLs & package zip
+        shell: pwsh
+        run: |
+          $pkg = "nectar-${{ needs.meta.outputs.tag }}-windows-amd64"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item "target\release\nectar.exe" "$pkg\"
+          Copy-Item "README.md" "$pkg\"
+          windeployqt --qmldir qml --no-translations "$pkg\nectar.exe"
+          Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64
+          path: nectar-*-windows-amd64.zip
+
+  publish-release:
+    name: Create Tag & GitHub Release
+    needs: [meta, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Create git tag & publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: Nectar ${{ needs.meta.outputs.tag }}
+          body_path: ${{ needs.meta.outputs.notes_path }}
+          files: |
+            artifacts/*/*.tar.gz
+            artifacts/*/*.zip

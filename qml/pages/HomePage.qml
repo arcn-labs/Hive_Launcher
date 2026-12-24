@@ -500,8 +500,12 @@ Item {
                                 enabled: !page.launching && !!currentInstance
                                 onClicked: {
                                     if (currentInstance && currentInstance.id) {
-                                        AppController.selectInstance(currentInstance.id)
-                                        AppController.launchInstance(currentInstance.id)
+                                        if (AppController.runningInstanceId === currentInstance.id) {
+                                            AppController.stopInstance(currentInstance.id)
+                                        } else {
+                                            AppController.selectInstance(currentInstance.id)
+                                            AppController.launchInstance(currentInstance.id)
+                                        }
                                     }
                                 }
                             }
@@ -511,10 +515,14 @@ Item {
                                 anchors.centerIn: parent
                                 spacing: 10
 
+                                readonly property bool thisRunning: !!currentInstance && AppController.runningInstanceId === currentInstance.id
+
                                 Icon {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 16; height: 16
-                                    path: page.launching ? Icons.refresh : Icons.play
+                                    path: parent.thisRunning
+                                        ? (playMouse.containsMouse ? Icons.close : Icons.check)
+                                        : (page.launching ? Icons.refresh : Icons.play)
                                     color: Theme.primaryContent
                                 }
 
@@ -523,7 +531,9 @@ Item {
                                     role: "label"
                                     font.pixelSize: 15
                                     font.bold: true
-                                    text: page.launching ? qsTr("Launching…") : qsTr("Play Now")
+                                    text: parent.thisRunning
+                                        ? (playMouse.containsMouse ? qsTr("Stop") : qsTr("Playing"))
+                                        : (page.launching ? qsTr("Launching…") : qsTr("Play Now"))
                                     color: Theme.primaryContent
                                 }
                             }

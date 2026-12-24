@@ -374,14 +374,24 @@ Item {
                     spacing: 8
 
                     Button {
+                        id: instPlayBtn
+                        readonly property bool thisRunning: !!currentInstance && AppController.runningInstanceId === currentInstance.id
                         variant: "fill"
-                        iconPath: AppController.isLaunching ? "" : Icons.play
-                        text: AppController.isLaunching ? qsTr("Launching…") : qsTr("Play")
-                        enabled: !AppController.isLaunching
+                        iconPath: thisRunning
+                            ? (hovered ? Icons.close : Icons.check)
+                            : (AppController.isLaunching ? "" : Icons.play)
+                        text: thisRunning
+                            ? (hovered ? qsTr("Stop") : qsTr("Playing"))
+                            : (AppController.isLaunching ? qsTr("Launching…") : qsTr("Play"))
+                        enabled: thisRunning || !AppController.isLaunching
                         onClicked: {
                             if (currentInstance) {
-                                AppController.launchInstance(currentInstance.id)
-                                logTerminal.reloadAll()
+                                if (thisRunning) {
+                                    AppController.stopInstance(currentInstance.id)
+                                } else {
+                                    AppController.launchInstance(currentInstance.id)
+                                    logTerminal.reloadAll()
+                                }
                             }
                         }
                     }

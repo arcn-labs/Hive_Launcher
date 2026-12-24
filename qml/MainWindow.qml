@@ -1662,9 +1662,8 @@ NativeWindow {
                     active: pageLoader.isReady && (visited || window.page === "accounts")
                     source: "qrc:/qt/qml/app/nectar/qml/pages/AccountsPage.qml"
                     visible: window.page === "accounts"
-                    onVisibleChanged: if (visible) visited = true
+                    onVisibleChanged: if (visible && !visited) Qt.callLater(() => { accountsPageLoader.visited = true })
                     onLoaded: {
-                        visited = true
                         if ("active" in item) item.active = Qt.binding(() => accountsPageLoader.visible)
                         pageLoader.wirePage(item)
                     }

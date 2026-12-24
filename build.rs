@@ -48,6 +48,7 @@ const QML: &[&str] = &[
     "qml/components/QrCode.qml",
     "qml/components/RelaySheet.qml",
     "qml/components/RoundedImage.qml",
+    "qml/components/SkinViewer3D.qml",
     "qml/components/Segmented.qml",
     "qml/components/Sheet.qml",
     "qml/components/Spinner.qml",

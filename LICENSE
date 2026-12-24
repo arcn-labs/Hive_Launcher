@@ -1,0 +1,33 @@
+Nectar Source-Available Personal Use License (No Redistribution)
+Copyright (c) 2026 ARC & Nectar Contributors. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and its source code (the "Software"), to:
+
+  1. View, read, and study the source code.
+  2. Modify, adapt, and compile the Software solely for your own personal,
+     non-commercial use.
+  3. Fork the repository privately or publicly on a code hosting platform solely
+     for personal modification or submitting pull requests back to the upstream
+     repository.
+
+RESTRICTIONS (NO REDISTRIBUTION):
+
+  1. You may NOT redistribute, publish, sell, sublicense, rent, lease, or
+     otherwise share copies of the Software — whether original or modified,
+     in source or compiled binary form — as a standalone product, launcher,
+     rebrand, or bundled package without prior written permission from the
+     copyright holder.
+  2. You may NOT use the Software, its name, logo, or branding for commercial
+     purposes without prior written permission from the copyright holder.
+  3. Removing or altering copyright notices or this license is prohibited.
+
+DISCLAIMER:
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM,
+OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
