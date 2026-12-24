@@ -1279,32 +1279,41 @@ Item {
                                     }
                                 }
 
-                                // Zone 3: Category Tag Pill (placed cleanly beside Toggle)
-                                Rectangle {
-                                    id: typeTag
+                                // Zone 3: Fixed-width right-aligned slot for Category Tag Pill
+                                // Keeps middle version/filename/size column perfectly aligned across all content types
+                                Item {
+                                    Layout.preferredWidth: 120
+                                    Layout.alignment: Qt.AlignVCenter
                                     height: 24
-                                    implicitWidth: typeTagRow.implicitWidth + 16
-                                    radius: Theme.fluent ? 4 : height / 2
-                                    color: Theme.surfaceContainer
-                                    border.width: 1
-                                    border.color: Theme.outlineVariant
 
-                                    RowLayout {
-                                        id: typeTagRow
-                                        anchors.centerIn: parent
-                                        spacing: 5
+                                    Rectangle {
+                                        id: typeTag
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        height: 24
+                                        implicitWidth: typeTagRow.implicitWidth + 16
+                                        radius: Theme.fluent ? 4 : height / 2
+                                        color: Theme.surfaceContainer
+                                        border.width: 1
+                                        border.color: Theme.outlineVariant
 
-                                        Icon {
-                                            path: panel.iconForType(delegateRoot.content_type)
-                                            width: 12; height: 12
-                                            color: Theme.primary
-                                        }
+                                        RowLayout {
+                                            id: typeTagRow
+                                            anchors.centerIn: parent
+                                            spacing: 5
 
-                                        Txt {
-                                            role: "caption"
-                                            font.bold: true
-                                            text: panel.labelForType(delegateRoot.content_type)
-                                            color: Theme.surfaceContentVariant
+                                            Icon {
+                                                path: panel.iconForType(delegateRoot.content_type)
+                                                width: 12; height: 12
+                                                color: Theme.primary
+                                            }
+
+                                            Txt {
+                                                role: "caption"
+                                                font.bold: true
+                                                text: panel.labelForType(delegateRoot.content_type)
+                                                color: Theme.surfaceContentVariant
+                                            }
                                         }
                                     }
                                 }

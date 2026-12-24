@@ -246,11 +246,53 @@ async fn create_instance_for_pack(
         .map_err(|e| anyhow::anyhow!(e))
 }
 
+async fn apply_instance_metadata(
+    client: &reqwest::Client,
+    instance_dir: &Path,
+    icon_url: Option<&str>,
+    author: Option<&str>,
+) {
+    let mut updated_icon = false;
+    if let Some(url) = icon_url.filter(|u| !u.trim().is_empty()) {
+        let icon_dest = instance_dir.join("icon.png");
+        if download_to_path(client, url.trim(), &icon_dest).await.is_ok() {
+            updated_icon = true;
+        }
+    }
+
+    let manifest_path = instance_dir.join("instance.json");
+    if let Ok(content) = tokio::fs::read_to_string(&manifest_path).await {
+        if let Ok(mut data) = serde_json::from_str::<InstanceData>(&content) {
+            let mut changed = false;
+            if let Some(a) = author.filter(|s| !s.trim().is_empty()) {
+                data.author = Some(a.trim().to_string());
+                changed = true;
+            }
+            if updated_icon {
+                data.icon_path = Some(instance_dir.join("icon.png").to_string_lossy().to_string());
+                data.icon_rev = data.icon_rev.saturating_add(1);
+                changed = true;
+            }
+            if changed {
+                if let Ok(json_str) = serde_json::to_string_pretty(&data) {
+                    let _ = tokio::fs::write(&manifest_path, json_str).await;
+                }
+            }
+        }
+    }
+}
+
 /// Auto-detect and install a local modpack archive (.mrpack, CurseForge .zip, or Prism/MultiMC .zip).
-pub async fn install_modpack_from_archive(
+pub async fn install_modpack_from_archive<F>(
     archive_path: &Path,
     name_override: Option<&str>,
-) -> Result<ModpackInstallResult> {
+    icon_url: Option<&str>,
+    author: Option<&str>,
+    on_progress: F,
+) -> Result<ModpackInstallResult>
+where
+    F: Fn(f32, &str) + Send + Sync,
+{
     if !archive_path.exists() {
         anyhow::bail!("Modpack file not found: {}", archive_path.display());
     }
@@ -258,26 +300,32 @@ pub async fn install_modpack_from_archive(
     let file = File::open(archive_path).context("open modpack archive")?;
     let mut archive = ZipArchive::new(file).context("read zip archive")?;
 
-    // Peek inside to auto-detect archive format
     let has_mr = archive.by_name("modrinth.index.json").is_ok();
     let has_cf = archive.by_name("manifest.json").is_ok();
-    let has_prism = archive.by_name("mmc-pack.json").is_ok() || archive.by_name("instance.cfg").is_ok();
+    let has_prism =
+        archive.by_name("mmc-pack.json").is_ok() || archive.by_name("instance.cfg").is_ok();
 
     if has_mr {
-        install_mrpack(&mut archive, name_override).await
+        install_mrpack(&mut archive, name_override, icon_url, author, on_progress).await
     } else if has_cf {
-        install_curseforge_zip(&mut archive, name_override).await
+        install_curseforge_zip(&mut archive, name_override, icon_url, author, on_progress).await
     } else if has_prism {
-        install_prism_zip(&mut archive, archive_path, name_override).await
+        install_prism_zip(&mut archive, archive_path, name_override, author, on_progress).await
     } else {
         anyhow::bail!("Unrecognized modpack format. Expected .mrpack (modrinth.index.json), CurseForge zip (manifest.json), or Prism/MultiMC zip.");
     }
 }
 
-async fn install_mrpack(
+async fn install_mrpack<F>(
     archive: &mut ZipArchive<File>,
     name_override: Option<&str>,
-) -> Result<ModpackInstallResult> {
+    icon_url: Option<&str>,
+    author: Option<&str>,
+    on_progress: F,
+) -> Result<ModpackInstallResult>
+where
+    F: Fn(f32, &str) + Send + Sync,
+{
     let mut index_str = String::new();
     archive
         .by_name("modrinth.index.json")?
@@ -295,6 +343,7 @@ async fn install_mrpack(
         .unwrap_or(&index.name)
         .to_string();
 
+    on_progress(0.05, &format!("Creating instance {pack_name}…"));
     let instance = create_instance_for_pack(
         pack_name.clone(),
         mc_version.clone(),
@@ -303,15 +352,18 @@ async fn install_mrpack(
     )
     .await?;
 
-    let mc_dir = PathBuf::from(instance.game_dir.unwrap_or_default()).join("minecraft");
+    let inst_dir = PathBuf::from(instance.game_dir.unwrap_or_default());
+    let mc_dir = inst_dir.join("minecraft");
+    let client = http_client();
+    apply_instance_metadata(&client, &inst_dir, icon_url, author).await;
+
+    on_progress(0.12, "Extracting overrides…");
     let overrides_extracted =
         extract_overrides_from_archive(archive, &["overrides/", "client-overrides/"], &mc_dir);
 
-    let client = http_client();
     let mut downloaded = 0usize;
     let mut failed = 0usize;
 
-    // Filter to client-compatible files and download concurrently in chunks
     let to_download: Vec<(String, PathBuf)> = index
         .files
         .into_iter()
@@ -328,6 +380,7 @@ async fn install_mrpack(
         })
         .collect();
 
+    let total_files = to_download.len().max(1);
     for chunk in to_download.chunks(8) {
         let mut set = tokio::task::JoinSet::new();
         for (url, dest) in chunk {
@@ -342,6 +395,9 @@ async fn install_mrpack(
             } else {
                 failed += 1;
             }
+            let done_cnt = downloaded + failed;
+            let pct = 0.15 + 0.85 * (done_cnt as f32 / total_files as f32);
+            on_progress(pct, &format!("Downloading files ({done_cnt}/{total_files})…"));
         }
     }
 
@@ -357,10 +413,16 @@ async fn install_mrpack(
     })
 }
 
-async fn install_curseforge_zip(
+async fn install_curseforge_zip<F>(
     archive: &mut ZipArchive<File>,
     name_override: Option<&str>,
-) -> Result<ModpackInstallResult> {
+    icon_url: Option<&str>,
+    author: Option<&str>,
+    on_progress: F,
+) -> Result<ModpackInstallResult>
+where
+    F: Fn(f32, &str) + Send + Sync,
+{
     let mut manifest_str = String::new();
     archive
         .by_name("manifest.json")?
@@ -375,6 +437,7 @@ async fn install_curseforge_zip(
         .unwrap_or("CurseForge Modpack")
         .to_string();
 
+    on_progress(0.05, &format!("Creating instance {pack_name}…"));
     let instance = create_instance_for_pack(
         pack_name.clone(),
         mc_version.clone(),
@@ -383,15 +446,19 @@ async fn install_curseforge_zip(
     )
     .await?;
 
-    let mc_dir = PathBuf::from(instance.game_dir.unwrap_or_default()).join("minecraft");
+    let inst_dir = PathBuf::from(instance.game_dir.unwrap_or_default());
+    let mc_dir = inst_dir.join("minecraft");
     let mods_dir = mc_dir.join("mods");
     let _ = tokio::fs::create_dir_all(&mods_dir).await;
 
+    let dl_client = http_client();
+    apply_instance_metadata(&dl_client, &inst_dir, icon_url, author).await;
+
+    on_progress(0.12, "Extracting overrides…");
     let ov_prefix = format!("{}/", manifest.overrides.trim_end_matches('/'));
     let overrides_extracted = extract_overrides_from_archive(archive, &[&ov_prefix], &mc_dir);
 
     let cf_client = cf_http_client();
-    let dl_client = http_client();
     let mut downloaded = 0usize;
     let mut failed = 0usize;
 
@@ -433,6 +500,7 @@ async fn install_curseforge_zip(
             }
         }
 
+        let total_files = to_download.len().max(1);
         for chunk in to_download.chunks(8) {
             let mut set = tokio::task::JoinSet::new();
             for (url, dest) in chunk {
@@ -447,6 +515,9 @@ async fn install_curseforge_zip(
                 } else {
                     failed += 1;
                 }
+                let done_cnt = downloaded + failed;
+                let pct = 0.2 + 0.8 * (done_cnt as f32 / total_files as f32);
+                on_progress(pct, &format!("Downloading mods ({done_cnt}/{total_files})…"));
             }
         }
     }
@@ -463,11 +534,16 @@ async fn install_curseforge_zip(
     })
 }
 
-async fn install_prism_zip(
+async fn install_prism_zip<F>(
     archive: &mut ZipArchive<File>,
     archive_path: &Path,
     name_override: Option<&str>,
-) -> Result<ModpackInstallResult> {
+    author: Option<&str>,
+    on_progress: F,
+) -> Result<ModpackInstallResult>
+where
+    F: Fn(f32, &str) + Send + Sync,
+{
     let mut mc_version = "1.21.4".to_string();
     let mut loader = "vanilla".to_string();
     let mut loader_version: Option<String> = None;
@@ -515,6 +591,7 @@ async fn install_prism_zip(
         .unwrap_or(fallback_name)
         .to_string();
 
+    on_progress(0.15, &format!("Creating instance {pack_name}…"));
     let instance = create_instance_for_pack(
         pack_name.clone(),
         mc_version.clone(),
@@ -523,7 +600,19 @@ async fn install_prism_zip(
     )
     .await?;
 
-    let mc_dir = PathBuf::from(instance.game_dir.unwrap_or_default()).join("minecraft");
+    let inst_dir = PathBuf::from(instance.game_dir.unwrap_or_default());
+    let mc_dir = inst_dir.join("minecraft");
+
+    // Extract bundled icon.png if present in archive
+    if let Ok(mut icon_file) = archive.by_name("icon.png") {
+        if let Ok(mut out) = File::create(inst_dir.join("icon.png")) {
+            let _ = io::copy(&mut icon_file, &mut out);
+        }
+    }
+    let dl_client = http_client();
+    apply_instance_metadata(&dl_client, &inst_dir, None, author).await;
+
+    on_progress(0.5, "Extracting instance files…");
     let overrides_extracted =
         extract_overrides_from_archive(archive, &[".minecraft/", "minecraft/"], &mc_dir);
 
@@ -539,24 +628,42 @@ async fn install_prism_zip(
     })
 }
 
-/// Download a remote modpack (.mrpack from Modrinth or .zip from CurseForge) and install it.
-pub async fn install_modpack_from_remote(
+/// Download a remote modpack (.mrpack from Modrinth or .zip from CurseForge) and install it
+/// with its real icon, creator/source attribution, and live progress reporting.
+pub async fn install_modpack_from_remote<F>(
     source: &str,
     project_id: &str,
     name_override: Option<&str>,
-) -> Result<ModpackInstallResult> {
+    on_progress: F,
+) -> Result<ModpackInstallResult>
+where
+    F: Fn(f32, &str) + Send + Sync,
+{
     let client = http_client();
-    let (download_url, ext) = match source.to_lowercase().as_str() {
+    on_progress(0.02, "Fetching modpack info…");
+
+    let (download_url, ext, icon_url, author_label) = match source.to_lowercase().as_str() {
         "curseforge" => {
+            let detail = crate::explore::curseforge::get_project_detail(project_id).await.ok();
+            let icon = detail.as_ref().map(|d| d.icon_url.clone()).filter(|s| !s.is_empty());
+            let author = detail
+                .as_ref()
+                .map(|d| d.author.clone())
+                .filter(|s| !s.is_empty())
+                .map(|a| format!("{a} (CurseForge)"))
+                .or_else(|| Some("CurseForge".to_string()));
             let files = crate::explore::curseforge::get_project_versions(project_id, None, None).await?;
             let best = files.first().context("no CurseForge modpack files found")?;
             let url = best
                 .download_url
                 .clone()
                 .context("CurseForge modpack file has no direct download URL")?;
-            (url, "zip")
+            (url, "zip", icon, author)
         }
         _ => {
+            let detail = modrinth::get_project_detail(project_id).await.ok();
+            let icon = detail.as_ref().map(|d| d.icon_url.clone()).filter(|s| !s.is_empty());
+            let author = Some("Modrinth".to_string());
             let versions = modrinth::get_project_versions(project_id, None, None).await?;
             let best = versions.first().context("no Modrinth modpack versions found")?;
             let file = best
@@ -565,17 +672,25 @@ pub async fn install_modpack_from_remote(
                 .find(|f| f.primary)
                 .or_else(|| best.files.first())
                 .context("no .mrpack file found in latest version")?;
-            (file.url.clone(), "mrpack")
+            (file.url.clone(), "mrpack", icon, author)
         }
     };
 
+    on_progress(0.08, "Downloading modpack archive…");
     let tmp_path = std::env::temp_dir().join(format!(
         "nectar-modpack-{}-{}.{ext}",
         project_id,
         uuid::Uuid::new_v4()
     ));
     download_to_path(&client, &download_url, &tmp_path).await?;
-    let res = install_modpack_from_archive(&tmp_path, name_override).await;
+    let res = install_modpack_from_archive(
+        &tmp_path,
+        name_override,
+        icon_url.as_deref(),
+        author_label.as_deref(),
+        on_progress,
+    )
+    .await;
     let _ = tokio::fs::remove_file(&tmp_path).await;
     res
 }

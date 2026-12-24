@@ -25,9 +25,10 @@ Item {
     // Views: "home", "import"
     property string view: "home"
     property string searchSource: "modrinth"
+    property string searchContentType: "modpack" // "modpack" on home, "mod" or "modpack" in quickstart
     property var searchResults: []
     property bool searchLoading: false
-    property bool installingPack: false
+    property string installingPackId: ""
     property string statusError: ""
     property int searchReqId: 0
 
@@ -45,7 +46,8 @@ Item {
         searchInput.text = ""
         searchResults = []
         searchLoading = false
-        installingPack = false
+        installingPackId = ""
+        searchContentType = "modpack"
         statusError = ""
         view = "home"
         visible = true
@@ -87,7 +89,7 @@ Item {
         AppController.searchContent(JSON.stringify({
             query: q,
             source: searchSource,
-            contentType: "modpack",
+            contentType: searchContentType,
             sort: "downloads",
             page: 1,
             pageSize: 6,
@@ -121,7 +123,7 @@ Item {
         title: qsTr("Select Modpack Archive (.mrpack or .zip)")
         nameFilters: ["Modpack archives (*.mrpack *.zip)", "Modrinth modpack (*.mrpack)", "Zip archives (*.zip)"]
         onAccepted: {
-            modal.installingPack = true
+            modal.installingPackId = "__archive__"
             modal.statusError = ""
             AppController.installModpackArchive(selectedFile.toString(), "")
         }
@@ -148,7 +150,7 @@ Item {
 
         function onModpackInstallFinished(success, resultJson) {
             if (!modal.visible) return
-            modal.installingPack = false
+            modal.installingPackId = ""
             if (success) {
                 modal.close()
             } else {
@@ -389,7 +391,7 @@ Item {
                                 }
                             }
 
-                            Spinner { visible: modal.searchLoading || modal.installingPack }
+                            Spinner { visible: modal.searchLoading || modal.installingPackId.length > 0 }
                         }
                     }
 
@@ -444,12 +446,13 @@ Item {
                                     }
 
                                     Button {
-                                        text: modal.installingPack ? qsTr("Installing…") : qsTr("Install")
+                                        readonly property bool isThisInstalling: modal.installingPackId === modelData.id
+                                        text: isThisInstalling ? qsTr("Installing…") : qsTr("Install")
                                         variant: "fill"
                                         size: "sm"
-                                        enabled: !modal.installingPack
+                                        enabled: modal.installingPackId.length === 0
                                         onClicked: {
-                                            modal.installingPack = true
+                                            modal.installingPackId = modelData.id
                                             modal.statusError = ""
                                             AppController.installModpackRemote(
                                                 modelData.source || modal.searchSource,
@@ -539,7 +542,10 @@ Item {
                         }
                         MouseArea {
                             id: quickHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: { modal.close(); modal.browseRequested("") }
+                            onClicked: {
+                                modal.searchContentType = "modpack"
+                                searchInput.forceActiveFocus()
+                            }
                         }
                     }
 

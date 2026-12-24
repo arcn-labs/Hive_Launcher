@@ -531,6 +531,18 @@ pub mod qobject {
         );
 
         #[qsignal]
+        #[cxx_name = "downloadProgress"]
+        fn download_progress(
+            self: Pin<&mut AppController>,
+            task_id: QString,
+            title: QString,
+            detail: QString,
+            progress: f32,
+            done: bool,
+            error: bool,
+        );
+
+        #[qsignal]
         #[cxx_name = "projectDetailFetched"]
         fn project_detail_fetched(
             self: Pin<&mut AppController>,
@@ -1854,6 +1866,31 @@ impl qobject::AppController {
         let s_name = name_override.to_string();
         let runtime = crate::auth::runtime();
         let qt_thread = self.qt_thread();
+        let task_id = format!("mp-{}", s_proj);
+        let display_title = if s_name.trim().is_empty() {
+            format!("Modpack ({s_proj})")
+        } else {
+            s_name.trim().to_string()
+        };
+
+        let prog_thread = qt_thread.clone();
+        let prog_task_id = task_id.clone();
+        let prog_title = display_title.clone();
+        let emit_progress = move |pct: f32, detail: &str| {
+            let tid = prog_task_id.clone();
+            let t = prog_title.clone();
+            let d = detail.to_string();
+            let _ = prog_thread.queue(move |mut app| {
+                app.as_mut().download_progress(
+                    QString::from(tid.as_str()),
+                    QString::from(t.as_str()),
+                    QString::from(d.as_str()),
+                    pct,
+                    false,
+                    false,
+                );
+            });
+        };
 
         runtime.spawn(async move {
             let res: Result<String, String> = async {
@@ -1862,6 +1899,7 @@ impl qobject::AppController {
                     &s_source,
                     &s_proj,
                     name_opt,
+                    emit_progress,
                 )
                 .await
                 .map_err(|e| format!("{e}"))?;
@@ -1872,10 +1910,26 @@ impl qobject::AppController {
             let _ = qt_thread.queue(move |mut app| match res {
                 Ok(json) => {
                     app.as_mut().refresh_instances();
+                    app.as_mut().download_progress(
+                        QString::from(task_id.as_str()),
+                        QString::from(display_title.as_str()),
+                        QString::from("Installed successfully"),
+                        1.0,
+                        true,
+                        false,
+                    );
                     app.as_mut().modpack_install_finished(true, QString::from(json.as_str()));
                     app.as_mut().toast(QString::from("Modpack installed as new instance!"));
                 }
                 Err(err) => {
+                    app.as_mut().download_progress(
+                        QString::from(task_id.as_str()),
+                        QString::from(display_title.as_str()),
+                        QString::from(err.as_str()),
+                        1.0,
+                        true,
+                        true,
+                    );
                     app.as_mut().modpack_install_finished(false, QString::from(err.as_str()));
                     app.as_mut().toast(QString::from(format!("Modpack install failed: {err}").as_str()));
                 }
@@ -1896,6 +1950,35 @@ impl qobject::AppController {
         let s_name = name_override.to_string();
         let runtime = crate::auth::runtime();
         let qt_thread = self.qt_thread();
+        let task_id = format!("archive-{}", uuid::Uuid::new_v4());
+        let display_title = if s_name.trim().is_empty() {
+            std::path::Path::new(&clean_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Modpack Archive")
+                .to_string()
+        } else {
+            s_name.trim().to_string()
+        };
+
+        let prog_thread = qt_thread.clone();
+        let prog_task_id = task_id.clone();
+        let prog_title = display_title.clone();
+        let emit_progress = move |pct: f32, detail: &str| {
+            let tid = prog_task_id.clone();
+            let t = prog_title.clone();
+            let d = detail.to_string();
+            let _ = prog_thread.queue(move |mut app| {
+                app.as_mut().download_progress(
+                    QString::from(tid.as_str()),
+                    QString::from(t.as_str()),
+                    QString::from(d.as_str()),
+                    pct,
+                    false,
+                    false,
+                );
+            });
+        };
 
         runtime.spawn(async move {
             let res: Result<String, String> = async {
@@ -1903,6 +1986,9 @@ impl qobject::AppController {
                 let installed = crate::explore::modpack::install_modpack_from_archive(
                     std::path::Path::new(&clean_path),
                     name_opt,
+                    None,
+                    Some("Local Archive"),
+                    emit_progress,
                 )
                 .await
                 .map_err(|e| format!("{e}"))?;
@@ -1913,10 +1999,26 @@ impl qobject::AppController {
             let _ = qt_thread.queue(move |mut app| match res {
                 Ok(json) => {
                     app.as_mut().refresh_instances();
+                    app.as_mut().download_progress(
+                        QString::from(task_id.as_str()),
+                        QString::from(display_title.as_str()),
+                        QString::from("Archive imported successfully"),
+                        1.0,
+                        true,
+                        false,
+                    );
                     app.as_mut().modpack_install_finished(true, QString::from(json.as_str()));
                     app.as_mut().toast(QString::from("Modpack archive imported!"));
                 }
                 Err(err) => {
+                    app.as_mut().download_progress(
+                        QString::from(task_id.as_str()),
+                        QString::from(display_title.as_str()),
+                        QString::from(err.as_str()),
+                        1.0,
+                        true,
+                        true,
+                    );
                     app.as_mut().modpack_install_finished(false, QString::from(err.as_str()));
                     app.as_mut().toast(QString::from(format!("Archive import failed: {err}").as_str()));
                 }

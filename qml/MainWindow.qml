@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Window
+import QtQuick.Layouts
+import QtQuick.Controls
 import QtQuick.Effects
 import app.nectar
 
@@ -635,17 +637,6 @@ NativeWindow {
                 onClicked: window.page = "explore"
             }
             NavItem {
-                iconPath: Icons.person
-                text: qsTr("Accounts")
-                selected: window.page === "accounts"
-                activeHover: rail.hoveredNav === "accounts"
-                onHoveredChanged: {
-                    if (hovered) rail.hoveredNav = "accounts"
-                    else if (rail.hoveredNav === "accounts") rail.hoveredNav = ""
-                }
-                onClicked: window.page = "accounts"
-            }
-            NavItem {
                 iconPath: Icons.settings
                 text: qsTr("Settings")
                 selected: window.page === "settings"
@@ -808,17 +799,424 @@ NativeWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
 
-                IconButton {
-                    id: paletteTopBtn
+                // OneClient-style Notifications & Downloads Bell Button
+                Item {
+                    id: notifTopBtnWrap
                     anchors.verticalCenter: parent.verticalCenter
-                    iconPath: Icons.search
-                    iconSize: 16
-                    text: qsTr("Commands")
-                    label: Preferences.commandPaletteHotkey.length > 0
-                        ? qsTr("Command palette (%1)").arg(Preferences.commandPaletteHotkey)
-                        : qsTr("Command palette (Ctrl+K)")
-                    onClicked: AppController.openCommandPalette()
-                    Component.onCompleted: window.addCaptionHole(paletteTopBtn)
+                    width: 34
+                    height: 30
+                    Component.onCompleted: window.addCaptionHole(notifTopBtnWrap)
+
+                    property var tasks: []
+                    property int unreadCount: 0
+                    readonly property bool hasActive: {
+                        for (var i = 0; i < tasks.length; i++) {
+                            if (!tasks[i].done) return true
+                        }
+                        return false
+                    }
+
+                    Connections {
+                        target: AppController
+                        function onDownloadProgress(taskId, title, detail, progress, done, error) {
+                            var list = notifTopBtnWrap.tasks.slice()
+                            var found = false
+                            for (var i = 0; i < list.length; i++) {
+                                if (list[i].id === taskId) {
+                                    list[i] = { id: taskId, title: title, detail: detail, progress: progress, done: done, error: error }
+                                    found = true
+                                    break
+                                }
+                            }
+                            if (!found) {
+                                list.unshift({ id: taskId, title: title, detail: detail, progress: progress, done: done, error: error })
+                            }
+                            if (list.length > 15) list = list.slice(0, 15)
+                            notifTopBtnWrap.tasks = list
+                            if (!notifPopup.opened) notifTopBtnWrap.unreadCount += 1
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 8
+                        color: notifPopup.opened || notifMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent"
+
+                        Icon {
+                            anchors.centerIn: parent
+                            width: 16; height: 16
+                            path: Icons.bell
+                            color: notifTopBtnWrap.hasActive ? Theme.primary : Theme.surfaceContent
+                        }
+
+                        // Active / unread indicator dot
+                        Rectangle {
+                            visible: notifTopBtnWrap.hasActive || notifTopBtnWrap.unreadCount > 0
+                            width: 7; height: 7; radius: 4
+                            anchors.top: parent.top; anchors.right: parent.right
+                            anchors.topMargin: 5; anchors.rightMargin: 6
+                            color: notifTopBtnWrap.hasActive ? "#1BD96A" : Theme.primary
+                        }
+
+                        MouseArea {
+                            id: notifMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (notifPopup.opened) {
+                                    notifPopup.close()
+                                } else {
+                                    notifTopBtnWrap.unreadCount = 0
+                                    notifPopup.open()
+                                }
+                            }
+                        }
+                    }
+
+                    Popup {
+                        id: notifPopup
+                        y: parent.height + 8
+                        x: parent.width - width
+                        width: 320
+                        padding: 12
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        background: Rectangle {
+                            radius: Theme.radiusLg
+                            color: Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+                        }
+
+                        contentItem: ColumnLayout {
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Txt {
+                                    Layout.fillWidth: true
+                                    role: "bodySmall"
+                                    font.weight: Font.DemiBold
+                                    text: qsTr("Notifications & Downloads")
+                                }
+                                Txt {
+                                    visible: notifTopBtnWrap.tasks.length > 0
+                                    role: "caption"
+                                    muted: true
+                                    text: qsTr("Clear")
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            notifTopBtnWrap.tasks = notifTopBtnWrap.tasks.filter(function(t) { return !t.done })
+                                        }
+                                    }
+                                }
+                            }
+
+                            Txt {
+                                Layout.fillWidth: true
+                                visible: notifTopBtnWrap.tasks.length === 0
+                                role: "caption"
+                                muted: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("No active downloads or notifications.")
+                            }
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                visible: notifTopBtnWrap.tasks.length > 0
+
+                                Repeater {
+                                    model: notifTopBtnWrap.tasks.slice(0, 6)
+                                    Rectangle {
+                                        required property var modelData
+                                        width: parent.width
+                                        implicitHeight: taskCol.implicitHeight + 16
+                                        radius: 8
+                                        color: Theme.surfaceContainer
+                                        border.width: 1
+                                        border.color: modelData.error ? Theme.error : (modelData.done ? Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.45) : Theme.outlineVariant)
+
+                                        Column {
+                                            id: taskCol
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.top: parent.top
+                                            anchors.margins: 8
+                                            spacing: 4
+
+                                            RowLayout {
+                                                width: parent.width
+                                                Txt {
+                                                    Layout.fillWidth: true
+                                                    role: "caption"
+                                                    font.weight: Font.DemiBold
+                                                    elide: Text.ElideRight
+                                                    text: modelData.title
+                                                }
+                                                Txt {
+                                                    role: "caption"
+                                                    color: modelData.error ? Theme.error : (modelData.done ? "#1BD96A" : Theme.primary)
+                                                    text: modelData.error ? qsTr("Failed") : (modelData.done ? qsTr("Done") : Math.round((modelData.progress || 0) * 100) + "%")
+                                                }
+                                            }
+
+                                            Txt {
+                                                width: parent.width
+                                                role: "caption"
+                                                muted: true
+                                                elide: Text.ElideRight
+                                                text: modelData.detail
+                                            }
+
+                                            Rectangle {
+                                                visible: !modelData.done
+                                                width: parent.width
+                                                height: 4
+                                                radius: 2
+                                                color: Theme.surfaceContainerHighest
+                                                Rectangle {
+                                                    height: parent.height
+                                                    width: Math.max(6, parent.width * Math.min(1, Math.max(0, modelData.progress || 0)))
+                                                    radius: 2
+                                                    color: "#1BD96A"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // OneClient-style Accounts Quick-Switcher (Squircle Skin Head Avatar + Gear Badge)
+                Item {
+                    id: accountTopBtnWrap
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34
+                    height: 32
+                    Component.onCompleted: window.addCaptionHole(accountTopBtnWrap)
+
+                    readonly property var allAccounts: {
+                        try { return JSON.parse(AppController.accountsJson || "[]") } catch(e) { return [] }
+                    }
+                    readonly property string activeAvatarUrl: {
+                        var direct = AppController.activeAccountAvatar || ""
+                        if (direct.length > 0) return direct
+                        for (var i = 0; i < allAccounts.length; i++) {
+                            if (allAccounts[i].username === AppController.activeAccountName && allAccounts[i].avatar) {
+                                return allAccounts[i].avatar
+                            }
+                        }
+                        return ""
+                    }
+
+                    // Main squircle player head avatar
+                    Item {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 28
+                        height: 28
+
+                        Rectangle {
+                            id: acctAvatarBg
+                            anchors.fill: parent
+                            radius: 8
+                            color: Theme.surfaceContainerHigh
+                            border.width: acctPopup.opened ? 2 : 1
+                            border.color: acctPopup.opened ? Theme.primary : (acctMouse.containsMouse ? Theme.outline : Theme.outlineVariant)
+
+                            RoundedImage {
+                                id: topHeadImg
+                                anchors.fill: parent
+                                source: accountTopBtnWrap.activeAvatarUrl
+                                radius: 8
+                                fillMode: Image.PreserveAspectCrop
+                                visible: source.toString().length > 0
+                            }
+
+                            Icon {
+                                anchors.centerIn: parent
+                                width: 15; height: 15
+                                path: Icons.person
+                                color: Theme.primary
+                                visible: !topHeadImg.visible || topHeadImg.status !== Image.Ready
+                            }
+                        }
+
+                        // Tiny dark-ringed gear badge in bottom-right corner
+                        Rectangle {
+                            width: 14; height: 14
+                            radius: 7
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.rightMargin: -4
+                            anchors.bottomMargin: -2
+                            color: Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+
+                            Icon {
+                                anchors.centerIn: parent
+                                width: 9; height: 9
+                                path: Icons.settings
+                                color: Theme.surfaceContentVariant
+                            }
+                        }
+
+                        MouseArea {
+                            id: acctMouse
+                            anchors.fill: parent
+                            anchors.rightMargin: -5
+                            anchors.bottomMargin: -3
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: acctPopup.opened ? acctPopup.close() : acctPopup.open()
+                        }
+                    }
+
+                    Popup {
+                        id: acctPopup
+                        y: parent.height + 8
+                        x: parent.width - width
+                        width: 240
+                        padding: 8
+                        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+                        background: Rectangle {
+                            radius: Theme.radiusLg
+                            color: Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: Theme.outlineVariant
+                        }
+
+                        contentItem: ColumnLayout {
+                            spacing: 4
+
+                            Txt {
+                                Layout.leftMargin: 8
+                                Layout.topMargin: 4
+                                role: "caption"
+                                muted: true
+                                text: qsTr("Accounts")
+                            }
+
+                            Repeater {
+                                model: accountTopBtnWrap.allAccounts
+                                Rectangle {
+                                    required property var modelData
+                                    readonly property bool isCurrent: modelData.username === AppController.activeAccountName
+                                    Layout.fillWidth: true
+                                    height: 40
+                                    radius: 8
+                                    color: acctItemMouse.containsMouse
+                                        ? Theme.surfaceContainerHighest
+                                        : (isCurrent ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14) : "transparent")
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 10
+                                        spacing: 10
+
+                                        // Squircle skin face per account
+                                        Rectangle {
+                                            width: 26; height: 26
+                                            radius: 8
+                                            color: Theme.surfaceContainerHighest
+                                            border.width: 1
+                                            border.color: parent.parent.isCurrent ? Theme.primary : Theme.outlineVariant
+
+                                            RoundedImage {
+                                                id: rowHeadImg
+                                                anchors.fill: parent
+                                                source: modelData.avatar || ""
+                                                radius: 8
+                                                fillMode: Image.PreserveAspectCrop
+                                                visible: source.toString().length > 0
+                                            }
+
+                                            Icon {
+                                                anchors.centerIn: parent
+                                                width: 13; height: 13
+                                                path: Icons.person
+                                                color: parent.parent.parent.isCurrent ? Theme.primary : Theme.surfaceContentVariant
+                                                visible: !rowHeadImg.visible || rowHeadImg.status !== Image.Ready
+                                            }
+                                        }
+
+                                        Txt {
+                                            Layout.fillWidth: true
+                                            role: "bodySmall"
+                                            font.weight: parent.parent.isCurrent ? Font.DemiBold : Font.Normal
+                                            elide: Text.ElideRight
+                                            text: modelData.username || ""
+                                            color: parent.parent.isCurrent ? Theme.primary : Theme.surfaceContent
+                                        }
+                                        Icon {
+                                            width: 12; height: 12
+                                            visible: parent.parent.isCurrent
+                                            path: Icons.check
+                                            color: Theme.primary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: acctItemMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (modelData.id) AppController.selectAccount(modelData.id)
+                                            acctPopup.close()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 1
+                                color: Theme.outlineVariant
+                                Layout.topMargin: 2
+                                Layout.bottomMargin: 2
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 34
+                                radius: 8
+                                color: manageAcctMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent"
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 8
+                                    Icon { width: 13; height: 13; path: Icons.settings; color: Theme.surfaceContentVariant }
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "caption"
+                                        font.weight: Font.DemiBold
+                                        text: qsTr("Manage Accounts")
+                                    }
+                                }
+                                MouseArea {
+                                    id: manageAcctMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        acctPopup.close()
+                                        window.page = "accounts"
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 IconButton {
                     id: timelineTopBtn
@@ -877,88 +1275,156 @@ NativeWindow {
             Behavior on color { ColorAnimation { duration: Theme.fadeNormal } }
             border.width: 0
 
-            Loader {
+            // Cached lazy page stack: pages load once on first visit and stay alive,
+            // making tab switching instant with zero destroy/recreate stutter.
+            Item {
                 id: pageLoader
                 anchors.fill: parent
-                active: !window.welcome && AppController.status === "ready"
-                property bool firstLoadDone: false
-                transform: [
-                    Translate { id: pageSlide; y: 0 },
-                    Scale {
-                        id: pageScale
-                        origin.x: pageLoader.width / 2
-                        origin.y: pageLoader.height / 3
-                        xScale: 1.0
-                        yScale: 1.0
-                    }
-                ]
-                ParallelAnimation {
-                    id: pageEnterAnim
-                    NumberAnimation {
-                        target: pageLoader
-                        property: "opacity"
-                        from: 0.35
-                        to: 1.0
-                        duration: 180
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: pageSlide
-                        property: "y"
-                        from: 10
-                        to: 0
-                        duration: 210
-                        easing.type: Easing.OutCubic
-                    }
-                    NumberAnimation {
-                        target: pageScale
-                        properties: "xScale,yScale"
-                        from: 0.985
-                        to: 1.0
-                        duration: 210
-                        easing.type: Easing.OutCubic
-                    }
-                }
-                source: {
-                    if (!active) return ""
+                readonly property bool isReady: !window.welcome && AppController.status === "ready"
+                readonly property Item item: {
                     switch (window.page) {
-                    case "settings": return "qrc:/qt/qml/app/nectar/qml/pages/SettingsPage.qml"
-                    case "instances": return "qrc:/qt/qml/app/nectar/qml/pages/InstancesPage.qml"
-                    case "explore": return "qrc:/qt/qml/app/nectar/qml/pages/ExplorePage.qml"
-                    case "accounts": return "qrc:/qt/qml/app/nectar/qml/pages/AccountsPage.qml"
-                    default: return "qrc:/qt/qml/app/nectar/qml/pages/HomePage.qml"
+                    case "settings": return settingsPageLoader.item
+                    case "instances": return instancesPageLoader.item
+                    case "explore": return explorePageLoader.item
+                    case "accounts": return accountsPageLoader.item
+                    default: return homePageLoader.item
                     }
                 }
-                onLoaded: {
-                    if ("deviceId" in item)
-                        item.deviceId = Qt.binding(() => window.currentDeviceId)
-                    if ("deviceName" in item)
-                        item.deviceName = Qt.binding(() => window.currentDeviceName)
-                    item.active = true
-                    if (window.pendingSettingsSection.length > 0 && "currentSection" in item) {
-                        item.currentSection = window.pendingSettingsSection
-                        window.pendingSettingsSection = ""
-                    }
-                    if (window.pendingCreateInstance && typeof item.openCreateModal === "function") {
-                        window.pendingCreateInstance = false
-                        item.openCreateModal()
-                    }
-                    if (item.pairRequested)
-                        item.pairRequested.connect(window.openPairing)
-                    if (item.showMeRequested)
-                        item.showMeRequested.connect(window.navigateAndHighlight)
-                    if (item.restartWalkthroughRequested)
-                        item.restartWalkthroughRequested.connect(() => Preferences.restartWalkthrough())
-                    if (item.textRequested) {
-                        item.textRequested.connect((number, name) => {
+
+                function wirePage(loadedItem) {
+                    if (!loadedItem) return
+                    if ("deviceId" in loadedItem)
+                        loadedItem.deviceId = Qt.binding(() => window.currentDeviceId)
+                    if ("deviceName" in loadedItem)
+                        loadedItem.deviceName = Qt.binding(() => window.currentDeviceName)
+                    if (loadedItem.pairRequested)
+                        loadedItem.pairRequested.connect(window.openPairing)
+                    if (loadedItem.showMeRequested)
+                        loadedItem.showMeRequested.connect(window.navigateAndHighlight)
+                    if (loadedItem.restartWalkthroughRequested)
+                        loadedItem.restartWalkthroughRequested.connect(() => Preferences.restartWalkthrough())
+                    if (loadedItem.textRequested) {
+                        loadedItem.textRequested.connect((number, name) => {
                             Messages.startChat(window.currentDeviceId, number, name)
                             window.page = "messages"
                         })
                     }
-                    if (!pageLoader.firstLoadDone || Theme.reduceMotion) {
-                        pageLoader.firstLoadDone = true
-                    } else {
-                        pageEnterAnim.restart()
+                    if (window.pendingSettingsSection.length > 0 && "currentSection" in loadedItem) {
+                        loadedItem.currentSection = window.pendingSettingsSection
+                        window.pendingSettingsSection = ""
+                    }
+                    if (window.pendingCreateInstance && typeof loadedItem.openCreateModal === "function") {
+                        window.pendingCreateInstance = false
+                        loadedItem.openCreateModal()
+                    }
+                }
+
+                function activateCurrent() {
+                    if (!Theme.reduceMotion) {
+                        pageFadeAnim.restart()
+                    }
+                    var cur = item
+                    if (!cur) return
+                    if (window.pendingSettingsSection.length > 0 && "currentSection" in cur) {
+                        cur.currentSection = window.pendingSettingsSection
+                        window.pendingSettingsSection = ""
+                    }
+                    if (window.pendingCreateInstance && typeof cur.openCreateModal === "function") {
+                        window.pendingCreateInstance = false
+                        cur.openCreateModal()
+                    }
+                }
+
+                NumberAnimation {
+                    id: pageFadeAnim
+                    target: pageLoader
+                    property: "opacity"
+                    from: 0.72
+                    to: 1.0
+                    duration: 100
+                    easing.type: Easing.OutCubic
+                }
+
+                Connections {
+                    target: window
+                    function onPageChanged() {
+                        pageLoader.activateCurrent()
+                    }
+                }
+
+                Loader {
+                    id: homePageLoader
+                    anchors.fill: parent
+                    property bool visited: window.page === "home" || window.page === ""
+                    onVisitedChanged: if (visited) active = pageLoader.isReady
+                    active: pageLoader.isReady && (visited || window.page === "home" || window.page === "")
+                    source: "qrc:/qt/qml/app/nectar/qml/pages/HomePage.qml"
+                    visible: window.page === "home" || window.page === ""
+                    onVisibleChanged: if (item) item.active = visible
+                    onLoaded: {
+                        visited = true
+                        item.active = visible
+                        pageLoader.wirePage(item)
+                    }
+                }
+
+                Loader {
+                    id: instancesPageLoader
+                    anchors.fill: parent
+                    property bool visited: false
+                    active: pageLoader.isReady && (visited || window.page === "instances")
+                    source: "qrc:/qt/qml/app/nectar/qml/pages/InstancesPage.qml"
+                    visible: window.page === "instances"
+                    onVisibleChanged: if (visible) visited = true
+                    onLoaded: {
+                        visited = true
+                        if ("active" in item) item.active = Qt.binding(() => instancesPageLoader.visible)
+                        pageLoader.wirePage(item)
+                    }
+                }
+
+                Loader {
+                    id: explorePageLoader
+                    anchors.fill: parent
+                    property bool visited: false
+                    active: pageLoader.isReady && (visited || window.page === "explore")
+                    source: "qrc:/qt/qml/app/nectar/qml/pages/ExplorePage.qml"
+                    visible: window.page === "explore"
+                    onVisibleChanged: if (visible) visited = true
+                    onLoaded: {
+                        visited = true
+                        if ("active" in item) item.active = Qt.binding(() => explorePageLoader.visible)
+                        pageLoader.wirePage(item)
+                    }
+                }
+
+                Loader {
+                    id: accountsPageLoader
+                    anchors.fill: parent
+                    property bool visited: false
+                    active: pageLoader.isReady && (visited || window.page === "accounts")
+                    source: "qrc:/qt/qml/app/nectar/qml/pages/AccountsPage.qml"
+                    visible: window.page === "accounts"
+                    onVisibleChanged: if (visible) visited = true
+                    onLoaded: {
+                        visited = true
+                        if ("active" in item) item.active = Qt.binding(() => accountsPageLoader.visible)
+                        pageLoader.wirePage(item)
+                    }
+                }
+
+                Loader {
+                    id: settingsPageLoader
+                    anchors.fill: parent
+                    property bool visited: false
+                    active: pageLoader.isReady && (visited || window.page === "settings")
+                    source: "qrc:/qt/qml/app/nectar/qml/pages/SettingsPage.qml"
+                    visible: window.page === "settings"
+                    onVisibleChanged: if (visible) visited = true
+                    onLoaded: {
+                        visited = true
+                        if ("active" in item) item.active = Qt.binding(() => settingsPageLoader.visible)
+                        pageLoader.wirePage(item)
                     }
                 }
             }
