@@ -45,6 +45,25 @@ Item {
     property int totalResults: 0
     property bool hasMore: false
     property bool loading: false
+    property bool offlineError: false
+    property var pendingModpack: null
+
+    readonly property bool isVanillaInstance: !!(currentInstance && (currentInstance.loader || "").toLowerCase() === "vanilla")
+    readonly property bool vanillaBlockedTab: isVanillaInstance && (contentType === "mod" || contentType === "shader")
+
+    function isNetworkError(msg) {
+        if (!msg) return false
+        var m = msg.toLowerCase()
+        return m.indexOf("failed to reach") !== -1
+            || m.indexOf("dns") !== -1
+            || m.indexOf("connect") !== -1
+            || m.indexOf("network") !== -1
+            || m.indexOf("unreachable") !== -1
+            || m.indexOf("timed out") !== -1
+            || m.indexOf("lookup") !== -1
+            || m.indexOf("name or service") !== -1
+            || m.indexOf("error sending request") !== -1
+    }
 
     // Catalog items
     property var searchResults: []
@@ -347,11 +366,13 @@ Item {
             page.totalResults = cached.total || 0
             page.hasMore = cached.hasMore || false
             page.loading = false
+            page.offlineError = false
         } else {
             page.searchResults = []
             page.totalResults = 0
             page.hasMore = false
             page.loading = true
+            page.offlineError = false
         }
 
         var q = {
@@ -397,13 +418,19 @@ Item {
             if (!success) {
                 page.loading = false
                 console.warn("Explore search failed:", resultsJson)
-                if (!page.searchResults || page.searchResults.length === 0) {
+                if (page.isNetworkError(resultsJson)) {
+                    page.offlineError = true
+                    page.searchResults = []
+                    page.totalResults = 0
+                    page.hasMore = false
+                } else if (!page.searchResults || page.searchResults.length === 0) {
                     page.searchResults = []
                     page.totalResults = 0
                     page.hasMore = false
                 }
                 return
             }
+            page.offlineError = false
             try {
                 var data = JSON.parse(resultsJson)
                 var resultSource = (data.source && data.source.length > 0) ? data.source : page.source
@@ -616,9 +643,10 @@ Item {
                 }
             }
 
-            // Target Instance Selector Dropdown Pill
+            // Target Instance Selector Dropdown Pill (hidden on Modpacks tab - Roadmap #7)
             Rectangle {
                 id: instancePill
+                visible: page.contentType !== "modpack"
                 implicitHeight: 38
                 implicitWidth: Math.max(170, instRow.implicitWidth + 24)
                 radius: Theme.pill(height)
@@ -2267,6 +2295,41 @@ Item {
                     }
                 }
 
+                // Vanilla Instance Content Guard Banner (Roadmap #6)
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: page.vanillaBlockedTab
+                    implicitHeight: vanillaBannerRow.implicitHeight + 20
+                    radius: Theme.radiusMd
+                    color: Qt.rgba(0xF5/255, 0x9E/255, 0x0B/255, 0.12)
+                    border.width: 1
+                    border.color: Qt.rgba(0xF5/255, 0x9E/255, 0x0B/255, 0.45)
+
+                    RowLayout {
+                        id: vanillaBannerRow
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        spacing: 10
+
+                        Icon {
+                            width: 18; height: 18
+                            path: Icons.warning
+                            color: "#F59E0B"
+                        }
+
+                        Txt {
+                            Layout.fillWidth: true
+                            role: "bodySmall"
+                            wrapMode: Text.WordWrap
+                            color: Theme.surfaceContent
+                            text: page.contentType === "shader"
+                                ? qsTr("Vanilla instances do not support shaders. Select or create a Fabric, NeoForge, or Forge instance to install shaders.")
+                                : qsTr("Vanilla instances do not support mods. Select or create a Fabric, NeoForge, or Forge instance to install mods.")
+                        }
+                    }
+                }
+
                 // Results status count bar
                 RowLayout {
                     Layout.fillWidth: true
@@ -2306,7 +2369,7 @@ Item {
                         }
                     }
 
-                    // Empty / Loading state overlay
+                    // Empty / Loading / Offline state overlay (Roadmap #9)
                     Item {
                         anchors.fill: parent
                         visible: cardsList.count === 0
@@ -2314,25 +2377,50 @@ Item {
                         Column {
                             anchors.centerIn: parent
                             spacing: 12
+                            width: Math.min(parent.width - 48, 420)
 
                             Spinner {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                visible: page.loading
+                                visible: page.loading && !page.offlineError
                             }
 
                             Icon {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: 40; height: 40
-                                path: Icons.sparkle
-                                color: Theme.surfaceContentVariant
+                                width: 44; height: 44
+                                path: page.offlineError ? Icons.wifiOff : Icons.sparkle
+                                color: page.offlineError ? Theme.error : Theme.surfaceContentVariant
                                 visible: !page.loading
                             }
 
                             Txt {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                role: "body"
+                                role: page.offlineError ? "title" : "body"
+                                font.weight: page.offlineError ? Font.DemiBold : Font.Normal
+                                color: page.offlineError ? Theme.surfaceContent : Theme.surfaceContentVariant
+                                muted: !page.offlineError
+                                text: page.loading
+                                    ? qsTr("Fetching content…")
+                                    : (page.offlineError ? qsTr("No Internet Connection") : qsTr("No matching items found."))
+                            }
+
+                            Txt {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                role: "bodySmall"
                                 muted: true
-                                text: page.loading ? qsTr("Fetching content…") : qsTr("No matching items found.")
+                                visible: page.offlineError && !page.loading
+                                text: qsTr("Unable to reach Modrinth and CurseForge. Check your network connection and try again.")
+                            }
+
+                            Button {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                visible: page.offlineError && !page.loading
+                                text: qsTr("Retry Connection")
+                                variant: "fill"
+                                size: "sm"
+                                onClicked: page.triggerSearch(false)
                             }
                         }
                     }
@@ -2646,13 +2734,17 @@ Item {
 
                                             Icon {
                                                 width: 11; height: 11
-                                                path: parent.parent.selected ? Icons.mark : Icons.plus
+                                                path: page.contentType === "modpack"
+                                                    ? Icons.plus
+                                                    : (parent.parent.selected ? Icons.check : Icons.plus)
                                                 color: parent.parent.selected ? Theme.primaryContent : Theme.surfaceContent
                                             }
 
                                             Txt {
                                                 role: "caption"
-                                                text: parent.parent.selected ? qsTr("Selected") : qsTr("Select")
+                                                text: page.contentType === "modpack"
+                                                    ? qsTr("Install as Instance")
+                                                    : (parent.parent.selected ? qsTr("Selected") : qsTr("Select"))
                                                 color: parent.parent.selected ? Theme.primaryContent : Theme.surfaceContent
                                             }
                                         }
@@ -2664,7 +2756,12 @@ Item {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: (mouse) => {
                                                 mouse.accepted = true
-                                                page.toggleSelectProject(modelData)
+                                                if (page.contentType === "modpack") {
+                                                    page.pendingModpack = modelData
+                                                    modpackModal.open()
+                                                } else if (!page.vanillaBlockedTab) {
+                                                    page.toggleSelectProject(modelData)
+                                                }
                                             }
                                         }
                                     }
@@ -2934,7 +3031,7 @@ Item {
                             Icon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 14; height: 14
-                                path: parent.parent.isSel ? Icons.mark : Icons.plus
+                                path: parent.parent.isSel ? Icons.check : Icons.plus
                                 color: parent.parent.isSel ? Theme.primaryContent : Theme.surfaceContent
                             }
 
@@ -3499,7 +3596,7 @@ Item {
                     Icon {
                         anchors.centerIn: parent
                         width: 14; height: 14
-                        path: Icons.mark
+                        path: Icons.check
                         color: Theme.primaryContent
                     }
                 }
@@ -3988,7 +4085,7 @@ Item {
                                     Icon {
                                         anchors.centerIn: parent
                                         width: 12; height: 12
-                                        path: Icons.mark
+                                        path: Icons.check
                                         color: Theme.primaryContent
                                         visible: modelData.enabled
                                     }
@@ -4122,6 +4219,170 @@ Item {
                         busy: reviewModal.installing
                         enabled: !reviewModal.installing && page.selectedInstanceId.length > 0 && reviewModal.resolvedFiles.length > 0
                         onClicked: reviewModal.executeInstall()
+                    }
+                }
+            }
+        }
+    }
+
+    // ====================================================
+    // MODPACK "INSTALL AS INSTANCE" MODAL (Roadmap #7)
+    // ====================================================
+    Popup {
+        id: modpackModal
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 48, 460)
+        modal: true
+        padding: 24
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        property string instanceName: ""
+        property string mcVersion: "1.21.4"
+        property string loaderName: "fabric"
+        property bool creating: false
+
+        onOpened: {
+            if (page.pendingModpack) {
+                instanceName = page.pendingModpack.title || "Modpack"
+                var gvs = page.pendingModpack.gameVersions || []
+                mcVersion = (gvs.length > 0 && gvs[0]) ? gvs[0] : (page.selectedVersion || "1.21.4")
+                var ldrs = page.pendingModpack.loaders || []
+                loaderName = (ldrs.length > 0 && ldrs[0]) ? ldrs[0].toLowerCase() : "fabric"
+                creating = false
+            }
+        }
+
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
+
+        background: Rectangle {
+            radius: Theme.radiusLg
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 16
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                RoundedImage {
+                    width: 44; height: 44
+                    Layout.preferredWidth: 44; Layout.preferredHeight: 44
+                    source: page.pendingModpack ? (page.pendingModpack.iconUrl || "") : ""
+                    radius: 10
+                    fillMode: Image.PreserveAspectCrop
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Txt {
+                        role: "title"
+                        font.weight: Font.DemiBold
+                        text: qsTr("Install Modpack as Instance")
+                    }
+                    Txt {
+                        role: "caption"
+                        muted: true
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                        text: page.pendingModpack ? (qsTr("by %1 · %2").arg(page.pendingModpack.author || "Unknown").arg(page.pendingModpack.source === "curseforge" ? "CurseForge" : "Modrinth")) : ""
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Txt { role: "caption"; muted: true; text: qsTr("Instance Name") }
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 38
+                    radius: 8
+                    color: Theme.surfaceContainerHigh
+                    border.width: 1
+                    border.color: mpNameInput.activeFocus ? Theme.primary : Theme.outlineVariant
+                    TextInput {
+                        id: mpNameInput
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter
+                        font.pixelSize: 13
+                        color: Theme.surfaceContent
+                        text: modpackModal.instanceName
+                        onTextChanged: modpackModal.instanceName = text
+                        clip: true
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 36
+                    radius: 8
+                    color: Theme.surfaceContainerHigh
+                    border.width: 1
+                    border.color: Theme.outlineVariant
+                    Txt {
+                        anchors.centerIn: parent
+                        role: "caption"
+                        text: qsTr("MC %1").arg(modpackModal.mcVersion)
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 36
+                    radius: 8
+                    color: Theme.surfaceContainerHigh
+                    border.width: 1
+                    border.color: Theme.outlineVariant
+                    Txt {
+                        anchors.centerIn: parent
+                        role: "caption"
+                        text: modpackModal.loaderName.charAt(0).toUpperCase() + modpackModal.loaderName.slice(1)
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Cancel")
+                    variant: "outline"
+                    size: "md"
+                    onClicked: modpackModal.close()
+                }
+                Button {
+                    text: modpackModal.creating ? qsTr("Creating…") : qsTr("Create Instance")
+                    variant: "fill"
+                    size: "md"
+                    enabled: !modpackModal.creating && modpackModal.instanceName.trim().length > 0
+                    onClicked: {
+                        modpackModal.creating = true
+                        var newId = AppController.createInstance(
+                            modpackModal.instanceName.trim(),
+                            modpackModal.mcVersion,
+                            modpackModal.loaderName,
+                            "",
+                            "grass-block",
+                            "solid",
+                            "#1BD96A",
+                            "#0B5D2E"
+                        )
+                        modpackModal.creating = false
+                        if (newId && newId.length > 0) {
+                            page.selectedInstanceId = newId
+                        }
+                        modpackModal.close()
                     }
                 }
             }

@@ -412,13 +412,45 @@ pub async fn resolve_dependencies(
             None => continue,
         };
 
-        if let Ok(files) = get_project_versions(&dep_mod_id, mc_version, loader).await {
+        let mod_url = format!("{CURSEFORGE_API_URL}/mods/{dep_mod_id}");
+        let (files_res, mod_res) = tokio::join!(
+            get_project_versions(&dep_mod_id, mc_version, loader),
+            client.get(&mod_url).send()
+        );
+
+        let (dep_title, dep_icon) = match mod_res {
+            Ok(r) if r.status().is_success() => {
+                if let Ok(val) = r.json::<serde_json::Value>().await {
+                    let data = val.get("data");
+                    let t = data
+                        .and_then(|d| d.get("name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let i = data
+                        .and_then(|d| d.get("logo"))
+                        .and_then(|l| {
+                            l.get("thumbnailUrl")
+                                .and_then(|u| u.as_str())
+                                .or_else(|| l.get("url").and_then(|u| u.as_str()))
+                        })
+                        .unwrap_or("")
+                        .to_string();
+                    (t, i)
+                } else {
+                    (String::new(), String::new())
+                }
+            }
+            _ => (String::new(), String::new()),
+        };
+
+        if let Ok(files) = files_res {
             if let Some(best) = files.first() {
                 resolved.push(VersionFileItem {
                     id: best.id.to_string(),
                     project_id: dep_mod_id.clone(),
-                    project_title: best.display_name.clone(),
-                    project_icon: String::new(),
+                    project_title: if dep_title.is_empty() { best.display_name.clone() } else { dep_title },
+                    project_icon: dep_icon,
                     name: best.display_name.clone(),
                     version_number: best.file_name.clone(),
                     filename: best.file_name.clone(),

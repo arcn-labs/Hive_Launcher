@@ -385,8 +385,27 @@ pub async fn resolve_dependencies(
         let is_required = dep.dependency_type == "required";
 
         if let Some(dep_proj_id) = dep.project_id {
-            // Find compatible version for this dependency
-            if let Ok(dep_versions) = get_project_versions(&dep_proj_id, mc_version, loader).await {
+            // Fetch compatible versions AND parent project metadata in parallel (title + icon)
+            let proj_url = format!("{MODRINTH_API}/project/{dep_proj_id}");
+            let (vers_res, proj_res) = tokio::join!(
+                get_project_versions(&dep_proj_id, mc_version, loader),
+                client.get(&proj_url).send()
+            );
+
+            let (dep_title, dep_icon) = match proj_res {
+                Ok(r) if r.status().is_success() => {
+                    if let Ok(val) = r.json::<serde_json::Value>().await {
+                        let t = val.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let i = val.get("icon_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        (t, i)
+                    } else {
+                        (String::new(), String::new())
+                    }
+                }
+                _ => (String::new(), String::new()),
+            };
+
+            if let Ok(dep_versions) = vers_res {
                 if let Some(best_v) = dep_versions.first() {
                     let file = best_v
                         .files
@@ -398,8 +417,8 @@ pub async fn resolve_dependencies(
                         resolved.push(VersionFileItem {
                             id: best_v.id.clone(),
                             project_id: dep_proj_id.clone(),
-                            project_title: best_v.name.clone(),
-                            project_icon: String::new(),
+                            project_title: if dep_title.is_empty() { best_v.name.clone() } else { dep_title },
+                            project_icon: dep_icon,
                             name: best_v.name.clone(),
                             version_number: best_v.version_number.clone(),
                             filename: file.filename.clone(),
