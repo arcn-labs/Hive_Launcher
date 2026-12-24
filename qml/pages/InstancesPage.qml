@@ -551,7 +551,6 @@ Item {
         }
         onCopyPathRequested: function(path) {
             AppController.copyToClipboard(path)
-            AppController.toast(qsTr("Path copied to clipboard"))
         }
         onEditIconRequested: function(inst) {
             page.editingInstanceId = inst.id

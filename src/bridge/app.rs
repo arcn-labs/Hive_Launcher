@@ -557,10 +557,100 @@ pub mod qobject {
         fn open_managed_java_folder(self: Pin<&mut AppController>);
 
         #[qsignal]
+        #[cxx_name = "javaInstallProgress"]
+        fn java_install_progress(
+            self: Pin<&mut AppController>,
+            major: i32,
+            progress: f32,
+            status: QString,
+        );
+
+        #[qsignal]
         #[cxx_name = "javaInstallFinished"]
         fn java_install_finished(
             self: Pin<&mut AppController>,
             major: i32,
+            success: bool,
+            message: QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "getBundledSkins"]
+        fn get_bundled_skins(self: Pin<&mut AppController>) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "fetchProfileSkins"]
+        fn fetch_profile_skins(self: Pin<&mut AppController>, account_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "applySkin"]
+        fn apply_skin(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            texture: &QString,
+            variant: &QString,
+            skin_key: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "addCustomSkin"]
+        fn add_custom_skin(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            file_path: &QString,
+            name: &QString,
+            variant: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "removeCustomSkin"]
+        fn remove_custom_skin(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            skin_key: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "setOfficialCape"]
+        fn set_official_cape(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            cape_id: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "addCustomCape"]
+        fn add_custom_cape(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            file_path: &QString,
+            name: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "selectCustomCape"]
+        fn select_custom_cape(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            cape_id: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "removeCustomCape"]
+        fn remove_custom_cape(
+            self: Pin<&mut AppController>,
+            account_id: &QString,
+            cape_id: &QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "profileSkinsLoaded"]
+        fn profile_skins_loaded(self: Pin<&mut AppController>, json: QString);
+
+        #[qsignal]
+        #[cxx_name = "skinActionFinished"]
+        fn skin_action_finished(
+            self: Pin<&mut AppController>,
             success: bool,
             message: QString,
         );
@@ -1254,7 +1344,7 @@ impl qobject::AppController {
             return false;
         };
 
-        let Some(account) = runtime.block_on(auth_svc.default_account()) else {
+        let Some(raw_account) = runtime.block_on(auth_svc.default_account()) else {
             let msg = "No Minecraft account selected. Add a Microsoft or Offline account first.";
             runtime.block_on(instance_svc.append_live_log(
                 &id_str,
@@ -1264,12 +1354,20 @@ impl qobject::AppController {
             self.as_mut().toast(QString::from(msg));
             return false;
         };
+        let account = runtime.block_on(auth_svc.ensure_fresh_account(raw_account));
 
         let loader_label = match inst.loader_version.as_deref() {
             Some(v) if !v.is_empty() => format!("{} {}", inst.loader.display_name(), v),
             _ => inst.loader.display_name().to_string(),
         };
-        let ram = inst.ram_mb.unwrap_or(4096);
+        let global_ram = crate::bridge::prefs::load_persisted_prefs()
+            .allocated_ram_mb
+            .max(512) as u32;
+        let ram = if inst.override_java_memory {
+            inst.ram_mb.unwrap_or(global_ram)
+        } else {
+            global_ram
+        };
         runtime.block_on(async {
             instance_svc.append_live_log(
                 &id_str,
@@ -2319,7 +2417,30 @@ impl qobject::AppController {
         let runtime = crate::auth::runtime();
         let qt_thread = self.qt_thread();
         runtime.spawn(async move {
-            match crate::instance::java::install_managed_java(m).await {
+            let qt_prog = qt_thread.clone();
+            let res = crate::instance::java::install_managed_java_with_progress(
+                m,
+                move |frac, done, total| {
+                    let done_mb = (done as f64) / (1024.0 * 1024.0);
+                    let total_mb = (total as f64) / (1024.0 * 1024.0);
+                    let status = if total > 0 {
+                        format!(
+                            "Downloading {:.1} / {:.1} MB ({}%)",
+                            done_mb,
+                            total_mb,
+                            (frac * 100.0).round() as u32
+                        )
+                    } else {
+                        format!("Downloading {:.1} MB...", done_mb)
+                    };
+                    let _ = qt_prog.queue(move |mut app| {
+                        app.as_mut()
+                            .java_install_progress(major, frac, QString::from(status.as_str()));
+                    });
+                },
+            )
+            .await;
+            match res {
                 Ok(info) => {
                     let msg = format!("Java {} installed ({})", info.major, info.path);
                     let _ = qt_thread.queue(move |mut app| {
@@ -2334,6 +2455,271 @@ impl qobject::AppController {
                         app.as_mut().toast(QString::from(msg.as_str()));
                     });
                 }
+            }
+        });
+    }
+
+    pub fn get_bundled_skins(self: Pin<&mut Self>) -> QString {
+        let list = crate::auth::skins::bundled_modrinth_skins();
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+        QString::from(json.as_str())
+    }
+
+    pub fn fetch_profile_skins(self: Pin<&mut Self>, account_id: &QString) {
+        let acc_id = account_id.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            let acc = if acc_id.is_empty() {
+                auth.default_account().await
+            } else {
+                accounts.into_iter().find(|a| a.id.to_string() == acc_id)
+            };
+            let Some(raw_account) = acc else {
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().profile_skins_loaded(QString::from("{}"));
+                });
+                return;
+            };
+            let account = auth.ensure_fresh_account(raw_account).await;
+            let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+            let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+            let _ = qt_thread.queue(move |mut app| {
+                app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+            });
+        });
+    }
+
+    pub fn apply_skin(
+        self: Pin<&mut Self>,
+        account_id: &QString,
+        texture: &QString,
+        variant: &QString,
+        skin_key: &QString,
+    ) {
+        let acc_id = account_id.to_string();
+        let tex = texture.to_string();
+        let var = variant.to_string();
+        let key = skin_key.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            let Some(raw_account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) else {
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().skin_action_finished(false, QString::from("Account not found"));
+                });
+                return;
+            };
+            let mut account = auth.ensure_fresh_account(raw_account).await;
+            let mut apply_res = crate::auth::skins::apply_skin(&account, &tex, &var, &key).await;
+            if let Err(ref e) = apply_res {
+                if account.is_microsoft() && e.to_string().contains("401") {
+                    if let Ok(fresh) = auth.refresh_account(account.id).await {
+                        account = fresh;
+                        apply_res = crate::auth::skins::apply_skin(&account, &tex, &var, &key).await;
+                    }
+                }
+            }
+            match apply_res {
+                Ok(_) => {
+                    let msg = if account.is_microsoft() {
+                        "Skin updated on Mojang servers"
+                    } else {
+                        "Skin updated locally"
+                    };
+                    let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                        app.as_mut().skin_action_finished(true, QString::from(msg));
+                        app.as_mut().toast(QString::from(msg));
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("Skin update failed: {err}");
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().skin_action_finished(false, QString::from(msg.as_str()));
+                        app.as_mut().toast(QString::from(msg.as_str()));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn add_custom_skin(
+        self: Pin<&mut Self>,
+        account_id: &QString,
+        file_path: &QString,
+        name: &QString,
+        variant: &QString,
+    ) {
+        let acc_id = account_id.to_string();
+        let path = file_path.to_string();
+        let nm = name.to_string();
+        let var = variant.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            let Some(account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) else {
+                return;
+            };
+            match crate::auth::skins::add_custom_skin(&account, &path, &nm, &var).await {
+                Ok(_) => {
+                    let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                        app.as_mut().skin_action_finished(true, QString::from("Custom skin added"));
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("Failed to add skin: {err}");
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().skin_action_finished(false, QString::from(msg.as_str()));
+                        app.as_mut().toast(QString::from(msg.as_str()));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn remove_custom_skin(self: Pin<&mut Self>, account_id: &QString, skin_key: &QString) {
+        let acc_id = account_id.to_string();
+        let key = skin_key.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            if let Some(account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) {
+                crate::auth::skins::remove_custom_skin(&account, &key);
+                let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                });
+            }
+        });
+    }
+
+    pub fn set_official_cape(self: Pin<&mut Self>, account_id: &QString, cape_id: &QString) {
+        let acc_id = account_id.to_string();
+        let cid = cape_id.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            let Some(raw_account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) else {
+                return;
+            };
+            let mut account = auth.ensure_fresh_account(raw_account).await;
+            let mut cape_res = crate::auth::skins::set_official_cape(&account, &cid).await;
+            if let Err(ref e) = cape_res {
+                if account.is_microsoft() && e.to_string().contains("401") {
+                    if let Ok(fresh) = auth.refresh_account(account.id).await {
+                        account = fresh;
+                        cape_res = crate::auth::skins::set_official_cape(&account, &cid).await;
+                    }
+                }
+            }
+            match cape_res {
+                Ok(()) => {
+                    let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                        app.as_mut().skin_action_finished(true, QString::from("Cape updated on Mojang servers"));
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("Cape update failed: {err}");
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().skin_action_finished(false, QString::from(msg.as_str()));
+                        app.as_mut().toast(QString::from(msg.as_str()));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn add_custom_cape(
+        self: Pin<&mut Self>,
+        account_id: &QString,
+        file_path: &QString,
+        name: &QString,
+    ) {
+        let acc_id = account_id.to_string();
+        let path = file_path.to_string();
+        let nm = name.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            let Some(account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) else {
+                return;
+            };
+            match crate::auth::skins::add_custom_cape(&account, &path, &nm).await {
+                Ok(_) => {
+                    let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                    let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                        app.as_mut().skin_action_finished(true, QString::from("Custom cape added (client-side)"));
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("Failed to add cape: {err}");
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().skin_action_finished(false, QString::from(msg.as_str()));
+                        app.as_mut().toast(QString::from(msg.as_str()));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn select_custom_cape(self: Pin<&mut Self>, account_id: &QString, cape_id: &QString) {
+        let acc_id = account_id.to_string();
+        let cid = cape_id.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            if let Some(account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) {
+                crate::auth::skins::select_custom_cape(&account, &cid);
+                let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                });
+            }
+        });
+    }
+
+    pub fn remove_custom_cape(self: Pin<&mut Self>, account_id: &QString, cape_id: &QString) {
+        let acc_id = account_id.to_string();
+        let cid = cape_id.to_string();
+        let auth = crate::auth::global_auth_service().clone();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let accounts = auth.list_accounts().await;
+            if let Some(account) = accounts.into_iter().find(|a| a.id.to_string() == acc_id) {
+                crate::auth::skins::remove_custom_cape(&account, &cid);
+                let payload = crate::auth::skins::fetch_profile_skins(&account).await;
+                let json = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".to_string());
+                let _ = qt_thread.queue(move |mut app| {
+                    app.as_mut().profile_skins_loaded(QString::from(json.as_str()));
+                });
             }
         });
     }

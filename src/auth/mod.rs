@@ -6,6 +6,7 @@ pub mod error;
 pub mod msa;
 pub mod offline;
 pub mod service;
+pub mod skins;
 pub mod store;
 
 pub use data::{AccountKind, DeviceCodeLogin, MicrosoftLoginSession, MinecraftAccount};

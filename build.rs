@@ -61,6 +61,7 @@ const QML: &[&str] = &[
     "qml/components/ValueSlider.qml",
     "qml/components/WindowPlacement.qml",
     "qml/pages/AccountsPage.qml",
+    "qml/pages/SkinsPage.qml",
     "qml/pages/AppsPage.qml",
     "qml/pages/CallsPage.qml",
     "qml/pages/DeckPage.qml",

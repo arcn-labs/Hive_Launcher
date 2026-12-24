@@ -877,11 +877,14 @@ where
     vars.insert("library_directory", libs_dir.to_string_lossy().to_string());
     vars.insert("classpath_separator", classpath_sep().to_string());
 
-    // 8. Assemble JVM arguments
+    // 8. Assemble JVM arguments (instance override -> global Preferences RAM)
+    let global_ram = crate::bridge::prefs::load_persisted_prefs()
+        .allocated_ram_mb
+        .max(512) as u32;
     let ram_mb = if inst.override_java_memory {
-        inst.ram_mb.unwrap_or(4096)
+        inst.ram_mb.unwrap_or(global_ram)
     } else {
-        inst.ram_mb.unwrap_or(4096)
+        global_ram
     };
 
     let mut jvm_args: Vec<String> = vec![

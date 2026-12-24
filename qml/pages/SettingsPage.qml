@@ -11,6 +11,8 @@ Item {
     property string currentSection: "appearance"
     property var managedJavas: []
     property var javaInstallingMap: ({})
+    property var javaProgressMap: ({})
+    property var javaStatusMap: ({})
     activeFocusOnTab: true
 
     function refreshManagedJavas() {
@@ -32,10 +34,24 @@ Item {
 
     Connections {
         target: AppController
+        function onJavaInstallProgress(major, progress, status) {
+            var pNext = Object.assign({}, page.javaProgressMap)
+            pNext[major] = progress
+            page.javaProgressMap = pNext
+            var sNext = Object.assign({}, page.javaStatusMap)
+            sNext[major] = status
+            page.javaStatusMap = sNext
+        }
         function onJavaInstallFinished(major, success, message) {
             var next = Object.assign({}, page.javaInstallingMap)
             delete next[major]
             page.javaInstallingMap = next
+            var pNext = Object.assign({}, page.javaProgressMap)
+            delete pNext[major]
+            page.javaProgressMap = pNext
+            var sNext = Object.assign({}, page.javaStatusMap)
+            delete sNext[major]
+            page.javaStatusMap = sNext
             page.refreshManagedJavas()
         }
     }
@@ -627,8 +643,10 @@ Item {
                                 delegate: Rectangle {
                                     readonly property var installed: page.managedJavaFor(modelData.major)
                                     readonly property bool busy: !!page.javaInstallingMap[modelData.major]
+                                    readonly property real dlProg: page.javaProgressMap[modelData.major] || 0
+                                    readonly property string dlStatus: page.javaStatusMap[modelData.major] || qsTr("Downloading from Adoptium…")
                                     width: parent.width
-                                    height: 54
+                                    height: busy ? 68 : 54
                                     radius: Theme.radiusSm
                                     color: Theme.surfaceContainerHighest
                                     border.width: 1
@@ -637,7 +655,8 @@ Item {
                                     Row {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 12
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.top: parent.top
+                                        anchors.topMargin: busy ? 10 : 12
                                         spacing: 10
 
                                         Rectangle {
@@ -659,8 +678,29 @@ Item {
                                                 color: Theme.surfaceContentVariant
                                                 text: installed
                                                     ? (modelData.hint + " • " + qsTr("Installed"))
-                                                    : (busy ? qsTr("Downloading from Adoptium…") : modelData.hint)
+                                                    : (busy ? dlStatus : modelData.hint)
                                             }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: busy
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        anchors.bottomMargin: 8
+                                        height: 5
+                                        radius: 2.5
+                                        color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
+
+                                        Rectangle {
+                                            height: parent.height
+                                            radius: 2.5
+                                            width: Math.max(8, parent.width * Math.max(0, Math.min(1, dlProg)))
+                                            color: Theme.primary
+                                            Behavior on width { NumberAnimation { duration: 120 } }
                                         }
                                     }
 

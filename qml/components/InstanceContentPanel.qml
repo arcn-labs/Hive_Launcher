@@ -1761,7 +1761,7 @@ Item {
                         contentContextMenu.close()
                         if (item) {
                             AppController.copyToClipboard(item.filename || "")
-                            AppController.toast(qsTr("Filename copied"))
+                            // Filename copied quietly
                         }
                     }
                 }

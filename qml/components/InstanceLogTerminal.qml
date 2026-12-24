@@ -145,7 +145,6 @@ Item {
             return
         }
         AppController.copyToClipboard(rawContent)
-        AppController.toast(qsTr("Logs copied to clipboard"))
     }
 
     function clearLogs() {
@@ -171,7 +170,7 @@ Item {
                 terminal.mclogsUrl = urlOrError
                 AppController.copyToClipboard(urlOrError)
                 mclogsDialog.open()
-                AppController.toast(qsTr("Log uploaded! Link copied to clipboard"))
+                // Link already copied to clipboard; avoid noisy popup
             } else {
                 AppController.toast(qsTr("Upload failed: %1").arg(urlOrError || qsTr("Unknown error")))
             }
@@ -795,7 +794,7 @@ Item {
                         tonal: true
                         onClicked: {
                             AppController.copyToClipboard(terminal.mclogsUrl)
-                            AppController.toast(qsTr("Link copied to clipboard"))
+                            // Link copied quietly
                         }
                     }
                 }

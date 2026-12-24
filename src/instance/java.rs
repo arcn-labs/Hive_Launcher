@@ -192,6 +192,17 @@ fn adoptium_arch() -> &'static str {
 
 /// Download and install an Eclipse Temurin JRE from Adoptium into `~/.local/share/nectar/java/java-{major}/`.
 pub async fn install_managed_java(major: u32) -> Result<ManagedJavaInfo> {
+    install_managed_java_with_progress(major, |_, _, _| {}).await
+}
+
+/// Download and install an Eclipse Temurin JRE with streaming byte progress.
+pub async fn install_managed_java_with_progress<F>(
+    major: u32,
+    on_progress: F,
+) -> Result<ManagedJavaInfo>
+where
+    F: Fn(f32, u64, u64) + Send + Sync + 'static,
+{
     if !SUPPORTED_JAVA_MAJORS.contains(&major) {
         bail!("Unsupported Java major version: {major}");
     }
@@ -219,7 +230,7 @@ pub async fn install_managed_java(major: u32) -> Result<ManagedJavaInfo> {
         .timeout(Duration::from_secs(300))
         .build()?;
 
-    let resp = client
+    let mut resp = client
         .get(&url)
         .send()
         .await
@@ -227,14 +238,34 @@ pub async fn install_managed_java(major: u32) -> Result<ManagedJavaInfo> {
         .error_for_status()
         .with_context(|| format!("Adoptium returned error for Java {major}"))?;
 
-    let bytes = resp
-        .bytes()
-        .await
-        .with_context(|| format!("Reading Java {major} archive"))?;
-
+    let total = resp.content_length().unwrap_or(0);
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
     let tmp_archive = root.join(format!(".tmp-java-{major}.{ext}"));
-    tokio::fs::write(&tmp_archive, &bytes).await?;
+    let mut file = tokio::fs::File::create(&tmp_archive).await?;
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now() - Duration::from_secs(1);
+
+    use tokio::io::AsyncWriteExt;
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .with_context(|| format!("Reading Java {major} stream"))?
+    {
+        file.write_all(&chunk).await?;
+        downloaded += chunk.len() as u64;
+        if last_emit.elapsed() >= Duration::from_millis(120) || (total > 0 && downloaded >= total) {
+            last_emit = std::time::Instant::now();
+            let frac = if total > 0 {
+                (downloaded as f32 / total as f32).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            on_progress(frac, downloaded, total);
+        }
+    }
+    file.flush().await?;
+    drop(file);
+    on_progress(1.0, downloaded, total.max(downloaded));
 
     if target_dir.exists() {
         let _ = tokio::fs::remove_dir_all(&target_dir).await;

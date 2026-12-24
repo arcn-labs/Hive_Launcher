@@ -170,4 +170,43 @@ impl AuthService {
         let mut store = self.store.lock().await;
         store.commit_account(refreshed).await
     }
+
+    /// Returns a fresh Microsoft account token if expired (or unchanged for offline accounts).
+    /// Checks credentials store cleanly to avoid duplicate concurrent refreshes (HTTP 429).
+    pub async fn ensure_fresh_account(&self, account: MinecraftAccount) -> MinecraftAccount {
+        if !account.is_microsoft() {
+            return account;
+        }
+        // Re-check latest stored token in case another task just refreshed it
+        let latest = {
+            let store = self.store.lock().await;
+            store.get_account(account.id).cloned().unwrap_or(account)
+        };
+        if !latest.is_expired() {
+            return latest;
+        }
+        static REFRESH_LOCK: std::sync::OnceLock<Mutex<()>> = std::sync::OnceLock::new();
+        let _guard = REFRESH_LOCK.get_or_init(|| Mutex::new(())).lock().await;
+        // Double-check after acquiring lock
+        let recheck = {
+            let store = self.store.lock().await;
+            store.get_account(latest.id).cloned().unwrap_or(latest)
+        };
+        if !recheck.is_expired() {
+            return recheck;
+        }
+        match self.refresh_account(recheck.id).await {
+            Ok(fresh) => {
+                tracing::info!("Auto-refreshed Microsoft token for '{}'", fresh.username);
+                fresh
+            }
+            Err(err) => {
+                tracing::warn!(
+                    "Failed to auto-refresh Microsoft token for '{}': {err}",
+                    recheck.username
+                );
+                recheck
+            }
+        }
+    }
 }

@@ -648,6 +648,17 @@ NativeWindow {
                 onClicked: window.page = "explore"
             }
             NavItem {
+                iconPath: Icons.palette
+                text: qsTr("Skins")
+                selected: window.page === "skins"
+                activeHover: rail.hoveredNav === "skins"
+                onHoveredChanged: {
+                    if (hovered) rail.hoveredNav = "skins"
+                    else if (rail.hoveredNav === "skins") rail.hoveredNav = ""
+                }
+                onClicked: window.page = "skins"
+            }
+            NavItem {
                 iconPath: Icons.settings
                 text: qsTr("Settings")
                 selected: window.page === "settings"
@@ -715,6 +726,7 @@ NativeWindow {
                 text: window.page === "home" ? qsTr("Home")
                     : window.page === "instances" ? qsTr("Instances")
                     : window.page === "explore" ? qsTr("Explore")
+                    : window.page === "skins" ? qsTr("Skins & Capes")
                     : window.page === "accounts" ? qsTr("Accounts")
                     : qsTr("Settings")
                 role: "headline"
@@ -1515,6 +1527,7 @@ NativeWindow {
                     case "settings": return settingsPageLoader.item
                     case "instances": return instancesPageLoader.item
                     case "explore": return explorePageLoader.item
+                    case "skins": return skinsPageLoader.item
                     case "accounts": return accountsPageLoader.item
                     default: return homePageLoader.item
                     }
@@ -1603,9 +1616,8 @@ NativeWindow {
                     active: pageLoader.isReady && (visited || window.page === "instances")
                     source: "qrc:/qt/qml/app/nectar/qml/pages/InstancesPage.qml"
                     visible: window.page === "instances"
-                    onVisibleChanged: if (visible) visited = true
+                    onVisibleChanged: if (visible && !visited) Qt.callLater(() => { instancesPageLoader.visited = true })
                     onLoaded: {
-                        visited = true
                         if ("active" in item) item.active = Qt.binding(() => instancesPageLoader.visible)
                         pageLoader.wirePage(item)
                     }
@@ -1618,15 +1630,28 @@ NativeWindow {
                     active: pageLoader.isReady && (visited || window.page === "explore")
                     source: "qrc:/qt/qml/app/nectar/qml/pages/ExplorePage.qml"
                     visible: window.page === "explore"
-                    onVisibleChanged: if (visible) visited = true
+                    onVisibleChanged: if (visible && !visited) Qt.callLater(() => { explorePageLoader.visited = true })
                     onLoaded: {
-                        visited = true
                         if ("active" in item) item.active = Qt.binding(() => explorePageLoader.visible)
                         pageLoader.wirePage(item)
                         if (window.pendingExploreInstanceId.length > 0 && typeof item.selectInstanceForBrowse === "function") {
                             item.selectInstanceForBrowse(window.pendingExploreInstanceId)
                             window.pendingExploreInstanceId = ""
                         }
+                    }
+                }
+
+                Loader {
+                    id: skinsPageLoader
+                    anchors.fill: parent
+                    property bool visited: false
+                    active: pageLoader.isReady && (visited || window.page === "skins")
+                    source: "qrc:/qt/qml/app/nectar/qml/pages/SkinsPage.qml"
+                    visible: window.page === "skins"
+                    onVisibleChanged: if (visible && !visited) Qt.callLater(() => { skinsPageLoader.visited = true })
+                    onLoaded: {
+                        if ("active" in item) item.active = Qt.binding(() => skinsPageLoader.visible)
+                        pageLoader.wirePage(item)
                     }
                 }
 
@@ -1917,7 +1942,6 @@ NativeWindow {
     }
     Connections {
         target: AppController
-        function onToast(message) { toast.show(message) }
         function onToastWithAction(message, actionLabel) { toast.showWithAction(message, actionLabel) }
         function onPendingDialChanged() {
             if (AppController.pendingDial.length > 0 && window.page !== "calls")
