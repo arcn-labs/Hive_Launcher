@@ -103,9 +103,39 @@ Item {
         reloadContent()
     }
 
+    function escapeHtml(s) {
+        return String(s)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+    }
+
+    readonly property string formattedRichHtml: {
+        var lines = terminal.filteredLines
+        if (!lines || lines.length === 0) return ""
+        var parts = []
+        var baseCol = Theme.surfaceContent.toString()
+        var errCol = Theme.error.toString()
+        var warnCol = terminal.warnColor.toString()
+        var dimCol = Theme.surfaceContentVariant.toString()
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i]
+            var col = baseCol
+            if (ln.level === "error") col = errCol
+            else if (ln.level === "warn") col = warnCol
+            else if (ln.level === "debug") col = dimCol
+            var numStr = ("    " + ln.num).slice(-4)
+            parts.push(
+                "<span style='color:" + dimCol + ";'>" + numStr + "  </span>" +
+                "<span style='color:" + col + ";'>" + escapeHtml(ln.text) + "</span>"
+            )
+        }
+        return "<pre style='margin:0; font-family:\"Space Mono\", monospace; font-size:" + terminal.fontSize + "px;'>" + parts.join("\n") + "</pre>"
+    }
+
     function scrollToBottom() {
-        if (logListView.count > 0) {
-            logListView.positionViewAtEnd()
+        if (logFlickable && logFlickable.contentHeight > logFlickable.height) {
+            logFlickable.contentY = logFlickable.contentHeight - logFlickable.height
         }
     }
 
@@ -565,17 +595,23 @@ Item {
                 }
             }
 
-            // Active Monospace Log Viewer
-            ScrollView {
-                id: logScroll
+            // Active Monospace Log Viewer (Single TextEdit for seamless multi-line drag selection)
+            Flickable {
+                id: logFlickable
                 anchors.fill: parent
                 anchors.margins: 4
                 visible: terminal.filteredLines.length > 0
                 clip: true
+                contentWidth: width - 12
+                contentHeight: Math.max(height, logRichEdit.implicitHeight + 16)
+                boundsBehavior: Flickable.StopAtBounds
+
+                onMovementStarted: {
+                    if (contentY + height < contentHeight - 8) terminal.autoFollow = false
+                }
 
                 ScrollBar.vertical: ScrollBar {
                     id: logVScroll
-                    parent: logScroll
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.right: parent.right
@@ -594,92 +630,32 @@ Item {
                     background: Item {}
                 }
 
-                ListView {
-                    id: logListView
-                    width: logScroll.availableWidth
-                    model: terminal.filteredLines
-                    boundsBehavior: Flickable.StopAtBounds
-                    topMargin: 6
-                    bottomMargin: 10
-                    spacing: 1
-
-                    onMovementStarted: {
-                        if (!atYEnd) terminal.autoFollow = false
-                    }
-
-                    delegate: Rectangle {
-                        id: lineRow
-                        readonly property string lv: modelData.level
-                        width: logListView.width
-                        height: Math.max(20, lineText.implicitHeight + 4)
-                        color: {
-                            if (lineHov.containsMouse) return Theme.surfaceContainerHigh
-                            if (lv === "error") return Qt.rgba(Theme.error.r, Theme.error.g, Theme.error.b, 0.08)
-                            if (lv === "warn") return Qt.rgba(terminal.warnColor.r, terminal.warnColor.g, terminal.warnColor.b, 0.06)
-                            return "transparent"
+                TextEdit {
+                    id: logRichEdit
+                    x: 8
+                    y: 8
+                    width: logFlickable.contentWidth - 12
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.RichText
+                    wrapMode: TextEdit.WrapAnywhere
+                    font.family: "Space Mono"
+                    font.pixelSize: terminal.fontSize
+                    color: Theme.surfaceContent
+                    selectionColor: Theme.primaryContainer
+                    selectedTextColor: Theme.primaryContainerContent
+                    text: terminal.formattedRichHtml
+                    onContentHeightChanged: {
+                        if (terminal.autoFollow) {
+                            Qt.callLater(terminal.scrollToBottom)
                         }
-
-                        // Severity indicator
-                        Rectangle {
-                            width: 3
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            visible: lineRow.lv === "error" || lineRow.lv === "warn"
-                            color: lineRow.lv === "error" ? Theme.error : terminal.warnColor
-                        }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 8
-                            anchors.rightMargin: 12
-                            spacing: 8
-
-                            // Line number
-                            Text {
-                                Layout.preferredWidth: 38
-                                Layout.alignment: Qt.AlignTop
-                                topPadding: 2
-                                font.family: "Space Mono"
-                                font.pixelSize: 11
-                                color: Theme.surfaceContentVariant
-                                opacity: 0.4
-                                horizontalAlignment: Text.AlignRight
-                                text: modelData.num.toString()
-                            }
-
-                            // Selectable log text
-                            TextEdit {
-                                id: lineText
-                                Layout.fillWidth: true
-                                Layout.alignment: Qt.AlignTop
-                                topPadding: 2
-                                bottomPadding: 2
-                                readOnly: true
-                                selectByMouse: true
-                                font.family: "Space Mono"
-                                font.pixelSize: terminal.fontSize
-                                wrapMode: TextEdit.WrapAnywhere
-                                selectionColor: Theme.primaryContainer
-                                selectedTextColor: Theme.primaryContainerContent
-                                color: {
-                                    if (lineRow.lv === "error") return Theme.error
-                                    if (lineRow.lv === "warn") return terminal.warnColor
-                                    if (lineRow.lv === "debug") return Theme.surfaceContentVariant
-                                    return Theme.surfaceContent
-                                }
-                                text: modelData.text
-                            }
-                        }
-
-                        HoverHandler { id: lineHov }
                     }
                 }
             }
 
             // Floating "Jump to Latest" pill when scrolled up
             Rectangle {
-                visible: terminal.filteredLines.length > 0 && !logListView.atYEnd
+                visible: terminal.filteredLines.length > 0 && (logFlickable.contentY + logFlickable.height < logFlickable.contentHeight - 8)
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 14

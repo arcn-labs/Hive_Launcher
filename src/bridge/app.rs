@@ -544,6 +544,27 @@ pub mod qobject {
         #[cxx_name = "getManagedJavas"]
         fn get_managed_javas(self: Pin<&mut AppController>) -> QString;
 
+        #[qinvokable]
+        #[cxx_name = "installManagedJava"]
+        fn install_managed_java(self: Pin<&mut AppController>, major: i32);
+
+        #[qinvokable]
+        #[cxx_name = "removeManagedJava"]
+        fn remove_managed_java(self: Pin<&mut AppController>, major: i32);
+
+        #[qinvokable]
+        #[cxx_name = "openManagedJavaFolder"]
+        fn open_managed_java_folder(self: Pin<&mut AppController>);
+
+        #[qsignal]
+        #[cxx_name = "javaInstallFinished"]
+        fn java_install_finished(
+            self: Pin<&mut AppController>,
+            major: i32,
+            success: bool,
+            message: QString,
+        );
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
 
@@ -1268,12 +1289,19 @@ impl qobject::AppController {
 
         self.as_mut().set_is_launching(true);
         self.as_mut().set_launch_status(QString::from(format!("Preparing {}...", inst.name).as_str()));
-        self.as_mut().set_launch_progress(0.25);
+        self.as_mut().set_launch_progress(0.02);
 
         let qt_thread = self.qt_thread();
         let inst_name = inst.name.clone();
         runtime.spawn(async move {
-            match crate::instance::launch::launch_instance_process(&inst, &account, &instance_svc).await {
+            let qt_prog = qt_thread.clone();
+            let on_progress = std::sync::Arc::new(move |prog: f32, status: String| {
+                let _ = qt_prog.queue(move |mut app| {
+                    app.as_mut().set_launch_progress(prog);
+                    app.as_mut().set_launch_status(QString::from(status.as_str()));
+                });
+            });
+            match crate::instance::launch::launch_instance_process(&inst, &account, &instance_svc, on_progress).await {
                 Ok(mut child) => {
                     let _ = instance_svc.mark_played(&id_str).await;
                     let qt_ok = qt_thread.clone();
@@ -2284,6 +2312,55 @@ impl qobject::AppController {
         let list = crate::instance::java::list_managed_javas();
         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
         QString::from(json.as_str())
+    }
+
+    pub fn install_managed_java(self: Pin<&mut Self>, major: i32) {
+        let m = major as u32;
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            match crate::instance::java::install_managed_java(m).await {
+                Ok(info) => {
+                    let msg = format!("Java {} installed ({})", info.major, info.path);
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().java_install_finished(major, true, QString::from(msg.as_str()));
+                        app.as_mut().toast(QString::from(format!("Installed Nectar Java {}", info.major).as_str()));
+                    });
+                }
+                Err(err) => {
+                    let msg = format!("Failed to install Java {m}: {err}");
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().java_install_finished(major, false, QString::from(msg.as_str()));
+                        app.as_mut().toast(QString::from(msg.as_str()));
+                    });
+                }
+            }
+        });
+    }
+
+    pub fn remove_managed_java(self: Pin<&mut Self>, major: i32) {
+        let m = major as u32;
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+        runtime.spawn(async move {
+            let res = crate::instance::java::remove_managed_java(m).await;
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(()) => {
+                    app.as_mut().java_install_finished(major, true, QString::from("Removed"));
+                    app.as_mut().toast(QString::from(format!("Removed Nectar Java {m}").as_str()));
+                }
+                Err(err) => {
+                    let msg = format!("Failed to remove Java {m}: {err}");
+                    app.as_mut().java_install_finished(major, false, QString::from(msg.as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn open_managed_java_folder(self: Pin<&mut Self>) {
+        let path = crate::instance::java::managed_java_dir();
+        let _ = std::fs::create_dir_all(&path);
+        let _ = std::process::Command::new("xdg-open").arg(&path).spawn();
     }
 
     pub fn resolve_content_dependencies(

@@ -9,7 +9,36 @@ Item {
     id: page
     property bool active: true
     property string currentSection: "appearance"
+    property var managedJavas: []
+    property var javaInstallingMap: ({})
     activeFocusOnTab: true
+
+    function refreshManagedJavas() {
+        try {
+            managedJavas = JSON.parse(AppController.getManagedJavas() || "[]")
+        } catch(e) {
+            managedJavas = []
+        }
+    }
+
+    function managedJavaFor(major) {
+        for (var i = 0; i < managedJavas.length; i++) {
+            if (managedJavas[i].major === major) return managedJavas[i]
+        }
+        return null
+    }
+
+    Component.onCompleted: refreshManagedJavas()
+
+    Connections {
+        target: AppController
+        function onJavaInstallFinished(major, success, message) {
+            var next = Object.assign({}, page.javaInstallingMap)
+            delete next[major]
+            page.javaInstallingMap = next
+            page.refreshManagedJavas()
+        }
+    }
 
     TapHandler {
         onTapped: page.forceActiveFocus()
@@ -559,6 +588,109 @@ Item {
                                         onTapped: {
                                             settingsRamInput.forceActiveFocus()
                                             settingsRamInput.selectAll()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider { width: parent.width }
+
+                        // Managed Java Runtimes (Prism-style, isolated from system Java)
+                        Column {
+                            width: parent.width
+                            spacing: 10
+
+                            ListRow {
+                                width: parent.width
+                                iconPath: Icons.coffee
+                                title: qsTr("Nectar-Managed Java Runtimes")
+                                description: qsTr("Download isolated Eclipse Temurin JREs so Nectar never depends on system Java.")
+
+                                Button {
+                                    variant: "tonal"
+                                    size: "sm"
+                                    iconPath: Icons.folder
+                                    text: qsTr("Open Folder")
+                                    onClicked: AppController.openManagedJavaFolder()
+                                }
+                            }
+
+                            Repeater {
+                                model: [
+                                    { major: 25, label: "Java 25 (Temurin)", hint: qsTr("Minecraft 26.x+") },
+                                    { major: 21, label: "Java 21 (Temurin)", hint: qsTr("Minecraft 1.20.5 – 1.21.x") },
+                                    { major: 17, label: "Java 17 (Temurin)", hint: qsTr("Minecraft 1.17 – 1.20.4") },
+                                    { major: 8,  label: "Java 8 (Temurin)",  hint: qsTr("Minecraft 1.16.5 and older") }
+                                ]
+
+                                delegate: Rectangle {
+                                    readonly property var installed: page.managedJavaFor(modelData.major)
+                                    readonly property bool busy: !!page.javaInstallingMap[modelData.major]
+                                    width: parent.width
+                                    height: 54
+                                    radius: Theme.radiusSm
+                                    color: Theme.surfaceContainerHighest
+                                    border.width: 1
+                                    border.color: installed ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.45) : Theme.outlineVariant
+
+                                    Row {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 12
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 10
+
+                                        Rectangle {
+                                            width: 8; height: 8; radius: 4
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: installed ? "#22C55E" : (busy ? Theme.primary : Theme.outlineVariant)
+                                        }
+
+                                        Column {
+                                            spacing: 1
+                                            Txt {
+                                                role: "bodySmall"
+                                                font.bold: true
+                                                text: modelData.label
+                                                color: Theme.surfaceContent
+                                            }
+                                            Txt {
+                                                role: "caption"
+                                                color: Theme.surfaceContentVariant
+                                                text: installed
+                                                    ? (modelData.hint + " • " + qsTr("Installed"))
+                                                    : (busy ? qsTr("Downloading from Adoptium…") : modelData.hint)
+                                            }
+                                        }
+                                    }
+
+                                    Row {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 6
+
+                                        Button {
+                                            visible: !installed
+                                            enabled: !busy
+                                            variant: "fill"
+                                            size: "sm"
+                                            text: busy ? qsTr("Installing…") : qsTr("Download")
+                                            onClicked: {
+                                                var next = Object.assign({}, page.javaInstallingMap)
+                                                next[modelData.major] = true
+                                                page.javaInstallingMap = next
+                                                AppController.installManagedJava(modelData.major)
+                                            }
+                                        }
+
+                                        Button {
+                                            visible: !!installed
+                                            enabled: !busy
+                                            variant: "tonal"
+                                            size: "sm"
+                                            text: qsTr("Remove")
+                                            onClicked: AppController.removeManagedJava(modelData.major)
                                         }
                                     }
                                 }

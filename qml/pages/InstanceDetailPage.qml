@@ -497,6 +497,69 @@ Item {
             }
         }
 
+        // Live Launch Progress Bar (Visible while launching / downloading assets)
+        Rectangle {
+            Layout.fillWidth: true
+            visible: AppController.isLaunching
+            implicitHeight: launchProgCol.implicitHeight + 20
+            radius: Theme.radiusMd
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+
+            ColumnLayout {
+                id: launchProgCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 6
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Txt {
+                        Layout.fillWidth: true
+                        role: "bodySmall"
+                        font.bold: true
+                        elide: Text.ElideRight
+                        text: AppController.launchStatus.length > 0 ? AppController.launchStatus : qsTr("Preparing launch…")
+                        color: Theme.surfaceContent
+                    }
+
+                    Txt {
+                        role: "bodySmall"
+                        font.bold: true
+                        text: Math.round(Math.max(0, Math.min(1, AppController.launchProgress)) * 100) + "%"
+                        color: Theme.primary
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 6
+                    radius: 3
+                    color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
+
+                    Rectangle {
+                        height: parent.height
+                        radius: 3
+                        width: Math.max(8, parent.width * Math.max(0, Math.min(1, AppController.launchProgress)))
+                        color: Theme.primary
+                        Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                    }
+                }
+
+                Txt {
+                    Layout.fillWidth: true
+                    visible: AppController.launchStatus.indexOf("First launch") !== -1
+                    role: "caption"
+                    wrapMode: Text.WordWrap
+                    color: Theme.surfaceContentVariant
+                    text: qsTr("First launch downloads Minecraft assets once and caches them for faster future launches.")
+                }
+            }
+        }
+
         // ========================================================
         // TAB BAR
         // ========================================================

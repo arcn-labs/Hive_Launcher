@@ -9,10 +9,12 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::Semaphore;
+use tokio::sync::{Mutex, Semaphore};
 
 use super::data::{InstanceData, LoaderType};
 use super::java;
@@ -148,18 +150,38 @@ async fn download_to_file(client: &Client, url: &str, dest: &Path) -> Result<()>
     if let Some(parent) = dest.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .with_context(|| format!("GET {url}"))?
-        .error_for_status()
-        .with_context(|| format!("HTTP error for {url}"))?;
-    let bytes = resp.bytes().await?;
-    let tmp = dest.with_extension("part");
-    tokio::fs::write(&tmp, &bytes).await?;
-    tokio::fs::rename(&tmp, dest).await?;
-    Ok(())
+    let tmp = dest.with_extension(format!("part-{}", std::process::id()));
+    let mut last_err: Option<anyhow::Error> = None;
+    for attempt in 0..4u32 {
+        let res: Result<()> = async {
+            let resp = client
+                .get(url)
+                .send()
+                .await
+                .with_context(|| format!("GET {url}"))?
+                .error_for_status()
+                .with_context(|| format!("HTTP error for {url}"))?;
+            let bytes = resp
+                .bytes()
+                .await
+                .with_context(|| format!("Reading body from {url}"))?;
+            tokio::fs::write(&tmp, &bytes).await?;
+            tokio::fs::rename(&tmp, dest).await?;
+            Ok(())
+        }
+        .await;
+        match res {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&tmp).await;
+                last_err = Some(e);
+                if attempt < 3 {
+                    tokio::time::sleep(Duration::from_millis(250 * (1u64 << attempt))).await;
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow!("Download failed for {url}")))
 }
 
 async fn fetch_json_cached(client: &Client, url: &str, cache_path: &Path) -> Result<Value> {
@@ -299,26 +321,85 @@ struct DownloadTask {
     dest: PathBuf,
 }
 
-async fn run_download_batch(
+async fn run_download_batch<F>(
     client: &Client,
     tasks: Vec<DownloadTask>,
     concurrency: usize,
-) -> Result<()> {
-    if tasks.is_empty() {
+    label: &str,
+    progress_start: f32,
+    progress_end: f32,
+    is_first_launch: bool,
+    on_progress: Arc<F>,
+) -> Result<()>
+where
+    F: Fn(f32, String) + Send + Sync + 'static,
+{
+    let total = tasks.len();
+    if total == 0 {
         return Ok(());
     }
     let sem = Arc::new(Semaphore::new(concurrency));
-    let mut handles = Vec::with_capacity(tasks.len());
+    let done = Arc::new(AtomicUsize::new(0));
+    let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1)));
+    let failed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut handles = Vec::with_capacity(total);
+    let prefix = if is_first_launch {
+        "First launch (takes a bit once) • "
+    } else {
+        ""
+    };
+
     for task in tasks {
         let c = client.clone();
         let s = sem.clone();
+        let done_c = done.clone();
+        let last_c = last_emit.clone();
+        let failed_c = failed.clone();
+        let label_s = label.to_string();
+        let prefix_s = prefix.to_string();
+        let cb = on_progress.clone();
         handles.push(tokio::spawn(async move {
-            let _permit = s.acquire().await?;
-            download_to_file(&c, &task.url, &task.dest).await
+            let _permit = match s.acquire().await {
+                Ok(p) => p,
+                Err(_) => return,
+            };
+            let res = download_to_file(&c, &task.url, &task.dest).await;
+            if let Err(e) = res {
+                let mut f = failed_c.lock().await;
+                if f.len() < 5 {
+                    f.push(format!("{}: {e}", task.url));
+                }
+            }
+            let d = done_c.fetch_add(1, Ordering::Relaxed) + 1;
+            let should_emit = {
+                let mut last = last_c.lock().await;
+                if d == total || last.elapsed() >= Duration::from_millis(120) {
+                    *last = Instant::now();
+                    true
+                } else {
+                    false
+                }
+            };
+            if should_emit {
+                let frac = (d as f32) / (total as f32);
+                let pct = (frac * 100.0).round() as u32;
+                let msg = format!("{prefix_s}{label_s} {d}/{total} ({pct}%)");
+                cb(progress_start + (progress_end - progress_start) * frac, msg);
+            }
         }));
     }
+
     for h in handles {
-        h.await??;
+        let _ = h.await;
+    }
+
+    let errs = failed.lock().await;
+    if !errs.is_empty() {
+        bail!(
+            "Failed to download {} file(s). First error: {}",
+            errs.len(),
+            errs[0]
+        );
     }
     Ok(())
 }
@@ -477,15 +558,21 @@ fn collect_args(json: &Value, section: &str, vars: &HashMap<&str, String>, out: 
 }
 
 /// Prepare and spawn a Minecraft instance. Returns the spawned `tokio::process::Child`.
-pub async fn launch_instance_process(
+pub async fn launch_instance_process<F>(
     inst: &InstanceData,
     account: &MinecraftAccount,
     instance_svc: &InstanceService,
-) -> Result<tokio::process::Child> {
+    on_progress: Arc<F>,
+) -> Result<tokio::process::Child>
+where
+    F: Fn(f32, String) + Send + Sync + 'static,
+{
     let id = &inst.id;
     let client = Client::builder()
         .user_agent("NectarLauncher/0.1.0")
-        .timeout(std::time::Duration::from_secs(60))
+        .pool_max_idle_per_host(64)
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(45))
         .build()?;
 
     let meta = meta_dir();
@@ -497,37 +584,7 @@ pub async fn launch_instance_process(
     let mc_dir = inst_root.join("minecraft");
     tokio::fs::create_dir_all(&mc_dir).await?;
 
-    // 1. Resolve Java binary
-    let java_bin = if let Some(ref custom) = inst.java_path {
-        let p = PathBuf::from(custom);
-        if p.is_file() {
-            custom.clone()
-        } else {
-            bail!("Custom Java path not found: {custom}");
-        }
-    } else {
-        let found = java::find_java_for_mc(&inst.mc_version).ok_or_else(|| {
-            anyhow!(
-                "No Java runtime found for Minecraft {} (recommended Java {}).",
-                inst.mc_version,
-                java::recommended_java_major(&inst.mc_version)
-            )
-        })?;
-        log_line(
-            instance_svc,
-            id,
-            "INFO",
-            format!(
-                "Using Java {} ({})",
-                found.major,
-                found.path
-            ),
-        )
-        .await;
-        found.path
-    };
-
-    // 2. Fetch Vanilla & Loader JSON metadata
+    // 1. Fetch Vanilla & Loader JSON metadata first (so we read exact `javaVersion.majorVersion`)
     log_line(
         instance_svc,
         id,
@@ -549,6 +606,58 @@ pub async fn launch_instance_process(
         inst.loader_version.as_deref(),
     )
     .await?;
+
+    // 2. Resolve Java binary using exact Mojang majorVersion (managed first, then matching system, else auto-download)
+    let required_java_major = vanilla_json
+        .get("javaVersion")
+        .and_then(|j| j.get("majorVersion"))
+        .and_then(|v| v.as_u64())
+        .map(|n| n as u32)
+        .unwrap_or_else(|| java::recommended_java_major(&inst.mc_version));
+
+    let java_bin = if let Some(ref custom) = inst.java_path {
+        let p = PathBuf::from(custom);
+        if p.is_file() {
+            custom.clone()
+        } else {
+            bail!("Custom Java path not found: {custom}");
+        }
+    } else if let Some(found) = java::find_java_for_major(required_java_major) {
+        log_line(
+            instance_svc,
+            id,
+            "INFO",
+            format!(
+                "Using Java {} ({}{})",
+                found.major,
+                found.path,
+                if found.managed { ", Nectar-managed" } else { "" }
+            ),
+        )
+        .await;
+        found.path
+    } else {
+        log_line(
+            instance_svc,
+            id,
+            "INFO",
+            format!("Java {required_java_major} not found — downloading Eclipse Temurin JRE..."),
+        )
+        .await;
+        on_progress(
+            0.04,
+            format!("Downloading Nectar Java {required_java_major}..."),
+        );
+        let installed = java::install_managed_java(required_java_major).await?;
+        log_line(
+            instance_svc,
+            id,
+            "INFO",
+            format!("Installed Java {} at {}", installed.major, installed.path),
+        )
+        .await;
+        installed.path
+    };
 
     // 3. Collect client JAR + libraries + natives
     let mut downloads = Vec::new();
@@ -592,6 +701,17 @@ pub async fn launch_instance_process(
         );
     }
 
+    let is_first_launch = !client_jar.is_file() || downloads.len() > 10;
+    if is_first_launch {
+        log_line(
+            instance_svc,
+            id,
+            "INFO",
+            "First launch for this version — downloading Minecraft files once (cached for future launches).",
+        )
+        .await;
+    }
+
     if !downloads.is_empty() {
         log_line(
             instance_svc,
@@ -600,7 +720,25 @@ pub async fn launch_instance_process(
             format!("Downloading {} library/client file(s)...", downloads.len()),
         )
         .await;
-        run_download_batch(&client, downloads, 12).await?;
+        on_progress(
+            0.05,
+            if is_first_launch {
+                format!("First launch (takes a bit once) • Libraries 0/{}", downloads.len())
+            } else {
+                format!("Downloading libraries 0/{}", downloads.len())
+            },
+        );
+        run_download_batch(
+            &client,
+            downloads,
+            16,
+            "Libraries",
+            0.05,
+            0.30,
+            is_first_launch,
+            on_progress.clone(),
+        )
+        .await?;
     }
 
     if !natives_zips.is_empty() {
@@ -644,16 +782,36 @@ pub async fn launch_instance_process(
             }
         }
         if !asset_downloads.is_empty() {
+            let assets_first = is_first_launch || asset_downloads.len() > 50;
             log_line(
                 instance_svc,
                 id,
                 "INFO",
-                format!("Downloading {} game asset(s)...", asset_downloads.len()),
+                format!("Downloading {} game asset(s) (parallel, auto-retry)...", asset_downloads.len()),
             )
             .await;
-            run_download_batch(&client, asset_downloads, 24).await?;
+            on_progress(
+                0.30,
+                if assets_first {
+                    format!("First launch (takes a bit once) • Assets 0/{}", asset_downloads.len())
+                } else {
+                    format!("Downloading assets 0/{}", asset_downloads.len())
+                },
+            );
+            run_download_batch(
+                &client,
+                asset_downloads,
+                48,
+                "Assets",
+                0.30,
+                0.95,
+                assets_first,
+                on_progress.clone(),
+            )
+            .await?;
         }
     }
+    on_progress(0.97, "Starting Minecraft JVM...".to_string());
 
     // 5. Build classpath
     let mut cp_entries: Vec<String> = Vec::with_capacity(cp_order.len() + 1);

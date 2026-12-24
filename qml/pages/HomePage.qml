@@ -572,6 +572,56 @@ Item {
                         text: qsTr("Create First Instance")
                         onClicked: createWizardModal.open()
                     }
+
+                    // Live Launch Progress Bar + First-Launch Notice
+                    Column {
+                        visible: page.launching
+                        width: Math.min(460, parent.width)
+                        spacing: 6
+
+                        RowLayout {
+                            width: parent.width
+                            spacing: 8
+                            Txt {
+                                Layout.fillWidth: true
+                                role: "caption"
+                                font.bold: true
+                                elide: Text.ElideRight
+                                text: AppController.launchStatus.length > 0 ? AppController.launchStatus : qsTr("Preparing launch…")
+                                color: Theme.surfaceContent
+                            }
+                            Txt {
+                                role: "caption"
+                                font.bold: true
+                                text: Math.round(Math.max(0, Math.min(1, AppController.launchProgress)) * 100) + "%"
+                                color: Theme.primary
+                            }
+                        }
+
+                        Rectangle {
+                            width: parent.width
+                            height: 6
+                            radius: 3
+                            color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
+
+                            Rectangle {
+                                height: parent.height
+                                radius: 3
+                                width: Math.max(8, parent.width * Math.max(0, Math.min(1, AppController.launchProgress)))
+                                color: Theme.primary
+                                Behavior on width { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                            }
+                        }
+
+                        Txt {
+                            visible: AppController.launchStatus.indexOf("First launch") !== -1
+                            width: parent.width
+                            role: "caption"
+                            wrapMode: Text.WordWrap
+                            color: Theme.surfaceContentVariant
+                            text: qsTr("First launch downloads Minecraft assets once and caches them for faster future launches.")
+                        }
+                    }
                 }
             }
 
