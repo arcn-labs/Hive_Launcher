@@ -511,8 +511,57 @@ pub mod qobject {
         #[cxx_name = "deleteExternalInstances"]
         fn delete_external_instances(self: Pin<&mut AppController>, paths_json: &QString) -> QString;
 
+        #[qinvokable]
+        #[cxx_name = "checkModUpdates"]
+        fn check_mod_updates(
+            self: Pin<&mut AppController>,
+            instance_id: &QString,
+            mc_version: &QString,
+            loader: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "applyModUpdate"]
+        fn apply_mod_update(
+            self: Pin<&mut AppController>,
+            instance_id: &QString,
+            old_filename: &QString,
+            download_url: &QString,
+            new_filename: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "listModVersionsByHash"]
+        fn list_mod_versions_by_hash(
+            self: Pin<&mut AppController>,
+            instance_id: &QString,
+            filename: &QString,
+            mc_version: &QString,
+            loader: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "getManagedJavas"]
+        fn get_managed_javas(self: Pin<&mut AppController>) -> QString;
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
+
+        #[qsignal]
+        #[cxx_name = "modUpdatesChecked"]
+        fn mod_updates_checked(
+            self: Pin<&mut AppController>,
+            success: bool,
+            updates_json: QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "modVersionsListed"]
+        fn mod_versions_listed(
+            self: Pin<&mut AppController>,
+            success: bool,
+            versions_json: QString,
+        );
 
         #[qsignal]
         #[cxx_name = "modpackInstallFinished"]
@@ -1173,58 +1222,112 @@ impl qobject::AppController {
     pub fn launch_instance(mut self: Pin<&mut Self>, id: &QString) -> bool {
         let id_str = id.to_string();
         self.as_mut().select_instance(id);
-        let instance_svc = crate::instance::global_instance_service();
+        let instance_svc = crate::instance::global_instance_service().clone();
+        let auth_svc = crate::auth::global_auth_service().clone();
         let runtime = crate::auth::runtime();
         let now = chrono::Local::now().format("%H:%M:%S");
-        if let Some(inst) = runtime.block_on(instance_svc.get_instance(&id_str)) {
-            let loader_label = match inst.loader_version.as_deref() {
-                Some(v) if !v.is_empty() => format!("{} {}", inst.loader.display_name(), v),
-                _ => inst.loader.display_name().to_string(),
-            };
-            let (ram, is_custom_ram) = if inst.override_java_memory && inst.ram_mb.is_some() {
-                (inst.ram_mb.unwrap(), true)
-            } else {
-                (6144, false)
-            };
-            runtime.block_on(async {
-                instance_svc.append_live_log(
-                    &id_str,
-                    format!("[{now}] [Nectar/INFO]: Preparing launch for instance '{}' (Minecraft {} • {})", inst.name, inst.mc_version, loader_label),
-                ).await;
-                let ram_src = if is_custom_ram { "Instance override" } else { "Global default" };
-                instance_svc.append_live_log(
-                    &id_str,
-                    format!("[{now}] [Nectar/INFO]: Allocated memory: {} MB ({}) • Game dir: {}", ram, ram_src, inst.game_dir.as_deref().unwrap_or("default")),
-                ).await;
-                if let Some(ref java) = inst.java_path {
-                    instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Custom Java runtime: {java}")).await;
-                }
-                if let Some(ref jvm) = inst.jvm_args {
-                    instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Custom JVM flags: {jvm}")).await;
-                }
-                if inst.override_window {
-                    let fs = inst.force_fullscreen.unwrap_or(false);
-                    let w = inst.game_width.unwrap_or(1920);
-                    let h = inst.game_height.unwrap_or(1080);
-                    instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/DEBUG]: Window override: {}x{} (fullscreen={})", w, h, fs)).await;
-                }
-                if inst.override_hooks {
-                    if let Some(ref wrap) = inst.wrapper_cmd {
-                        instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/INFO]: Launch wrapper: {wrap}")).await;
+
+        let Some(inst) = runtime.block_on(instance_svc.get_instance(&id_str)) else {
+            self.as_mut().set_launch_status(QString::from("Instance not found"));
+            self.as_mut().toast(QString::from("Instance not found"));
+            return false;
+        };
+
+        let Some(account) = runtime.block_on(auth_svc.default_account()) else {
+            let msg = "No Minecraft account selected. Add a Microsoft or Offline account first.";
+            runtime.block_on(instance_svc.append_live_log(
+                &id_str,
+                format!("[{now}] [Nectar/ERROR]: {msg}"),
+            ));
+            self.as_mut().set_launch_status(QString::from(msg));
+            self.as_mut().toast(QString::from(msg));
+            return false;
+        };
+
+        let loader_label = match inst.loader_version.as_deref() {
+            Some(v) if !v.is_empty() => format!("{} {}", inst.loader.display_name(), v),
+            _ => inst.loader.display_name().to_string(),
+        };
+        let ram = inst.ram_mb.unwrap_or(4096);
+        runtime.block_on(async {
+            instance_svc.append_live_log(
+                &id_str,
+                format!(
+                    "[{now}] [Nectar/INFO]: Preparing launch for '{}' (Minecraft {} • {})",
+                    inst.name, inst.mc_version, loader_label
+                ),
+            ).await;
+            instance_svc.append_live_log(
+                &id_str,
+                format!(
+                    "[{now}] [Nectar/INFO]: Account: {} • Memory: {} MB",
+                    account.username, ram
+                ),
+            ).await;
+        });
+
+        self.as_mut().set_is_launching(true);
+        self.as_mut().set_launch_status(QString::from(format!("Preparing {}...", inst.name).as_str()));
+        self.as_mut().set_launch_progress(0.25);
+
+        let qt_thread = self.qt_thread();
+        let inst_name = inst.name.clone();
+        runtime.spawn(async move {
+            match crate::instance::launch::launch_instance_process(&inst, &account, &instance_svc).await {
+                Ok(mut child) => {
+                    let _ = instance_svc.mark_played(&id_str).await;
+                    let qt_ok = qt_thread.clone();
+                    let name_ok = inst_name.clone();
+                    let _ = qt_ok.queue(move |mut app| {
+                        app.as_mut().set_is_launching(false);
+                        app.as_mut().set_launch_progress(1.0);
+                        app.as_mut().set_launch_status(QString::from(format!("Running {}", name_ok).as_str()));
+                        app.as_mut().refresh_instances();
+                        app.as_mut().toast(QString::from(format!("Launched {}", name_ok).as_str()));
+                    });
+
+                    // Wait for game exit and log status
+                    match child.wait().await {
+                        Ok(status) => {
+                            let ts = chrono::Local::now().format("%H:%M:%S");
+                            instance_svc
+                                .append_live_log(
+                                    &id_str,
+                                    format!("[{ts}] [Nectar/INFO]: Game exited with status: {status}"),
+                                )
+                                .await;
+                        }
+                        Err(err) => {
+                            let ts = chrono::Local::now().format("%H:%M:%S");
+                            instance_svc
+                                .append_live_log(
+                                    &id_str,
+                                    format!("[{ts}] [Nectar/ERROR]: Process wait error: {err}"),
+                                )
+                                .await;
+                        }
                     }
-                    if let Some(ref pre) = inst.pre_launch_cmd {
-                        instance_svc.append_live_log(&id_str, format!("[{now}] [Nectar/INFO]: Pre-launch hook: {pre}")).await;
-                    }
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().set_launch_status(QString::from(""));
+                        app.as_mut().set_launch_progress(0.0);
+                    });
                 }
-                instance_svc.append_live_log(
-                    &id_str,
-                    format!("[{now}] [Nectar/WARN]: JVM game runner not yet attached — waiting for runtime pipeline."),
-                ).await;
-            });
-        }
-        let _ = runtime.block_on(instance_svc.mark_played(&id_str));
-        self.as_mut().refresh_instances();
-        self.as_mut().launch_game();
+                Err(err) => {
+                    let err_msg = format!("Launch failed: {err}");
+                    let ts = chrono::Local::now().format("%H:%M:%S");
+                    instance_svc
+                        .append_live_log(&id_str, format!("[{ts}] [Nectar/ERROR]: {err_msg}"))
+                        .await;
+                    tracing::error!("{err_msg}");
+                    let _ = qt_thread.queue(move |mut app| {
+                        app.as_mut().set_is_launching(false);
+                        app.as_mut().set_launch_progress(0.0);
+                        app.as_mut().set_launch_status(QString::from(err_msg.as_str()));
+                        app.as_mut().toast(QString::from(err_msg.as_str()));
+                    });
+                }
+            }
+        });
         true
     }
 
@@ -2065,6 +2168,122 @@ impl qobject::AppController {
             Ok(count) => QString::from(format!("{{\"ok\":true,\"deleted\":{count}}}").as_str()),
             Err(err) => QString::from(format!("{{\"ok\":false,\"error\":{:?}}}", err).as_str()),
         }
+    }
+
+    pub fn check_mod_updates(
+        self: Pin<&mut Self>,
+        instance_id: &QString,
+        mc_version: &QString,
+        loader: &QString,
+    ) {
+        let id = instance_id.to_string();
+        let mc = mc_version.to_string();
+        let ldr = loader.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res = crate::explore::updates::check_instance_updates(&id, &mc, &ldr).await;
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(list) => {
+                    let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+                    app.as_mut().mod_updates_checked(true, QString::from(json.as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().mod_updates_checked(false, QString::from(format!("{err}").as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn apply_mod_update(
+        self: Pin<&mut Self>,
+        instance_id: &QString,
+        old_filename: &QString,
+        download_url: &QString,
+        new_filename: &QString,
+    ) {
+        let id = instance_id.to_string();
+        let old_f = old_filename.to_string();
+        let url = download_url.to_string();
+        let new_f = new_filename.to_string();
+        let task_id = format!("upd-{}", new_f);
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let t_id = task_id.clone();
+            let title = new_f.clone();
+            let _ = qt_thread.queue(move |mut app| {
+                app.as_mut().download_progress(
+                    QString::from(t_id.as_str()),
+                    QString::from(title.as_str()),
+                    QString::from("Downloading update…"),
+                    0.35,
+                    false,
+                    false,
+                );
+            });
+            let res = crate::explore::updates::apply_mod_update(&id, &old_f, &url, &new_f).await;
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(()) => {
+                    app.as_mut().download_progress(
+                        QString::from(task_id.as_str()),
+                        QString::from(new_f.as_str()),
+                        QString::from("Updated successfully"),
+                        1.0,
+                        true,
+                        false,
+                    );
+                    app.as_mut().toast(QString::from(format!("Updated {new_f}").as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().download_progress(
+                        QString::from(task_id.as_str()),
+                        QString::from(new_f.as_str()),
+                        QString::from(format!("{err}").as_str()),
+                        1.0,
+                        true,
+                        true,
+                    );
+                    app.as_mut().toast(QString::from(format!("Update failed: {err}").as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn list_mod_versions_by_hash(
+        self: Pin<&mut Self>,
+        instance_id: &QString,
+        filename: &QString,
+        mc_version: &QString,
+        loader: &QString,
+    ) {
+        let id = instance_id.to_string();
+        let fname = filename.to_string();
+        let mc = mc_version.to_string();
+        let ldr = loader.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res = crate::explore::updates::list_compatible_versions_by_hash(&id, &fname, &mc, &ldr).await;
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(list) => {
+                    let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+                    app.as_mut().mod_versions_listed(true, QString::from(json.as_str()));
+                }
+                Err(err) => {
+                    app.as_mut().mod_versions_listed(false, QString::from(format!("{err}").as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn get_managed_javas(self: Pin<&mut Self>) -> QString {
+        let list = crate::instance::java::list_managed_javas();
+        let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".to_string());
+        QString::from(json.as_str())
     }
 
     pub fn resolve_content_dependencies(

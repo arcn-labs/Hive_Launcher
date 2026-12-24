@@ -518,7 +518,13 @@ Item {
             iconEditorModal.open(sym, bg, c1, c2)
         }
         onBrowseContentRequested: {
-            if (typeof window !== "undefined") window.page = "explore"
+            if (typeof window !== "undefined") {
+                if (typeof window.openExploreForInstance === "function") {
+                    window.openExploreForInstance(detailPageView.instanceId)
+                } else {
+                    window.page = "explore"
+                }
+            }
         }
     }
 

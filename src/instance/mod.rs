@@ -4,6 +4,8 @@
 pub mod data;
 pub mod icon;
 pub mod importer;
+pub mod java;
+pub mod launch;
 pub mod service;
 pub mod version;
 

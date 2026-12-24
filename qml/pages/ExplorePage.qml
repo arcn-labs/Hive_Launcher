@@ -80,7 +80,7 @@ Item {
             return []
         }
     }
-    property string selectedInstanceId: AppController.activeInstanceId || (rawInstances.length > 0 ? rawInstances[0].id : "")
+    property string selectedInstanceId: ""
 
     readonly property var currentInstance: {
         if (!rawInstances || rawInstances.length === 0) return null
@@ -91,19 +91,37 @@ Item {
     }
 
     // Auto-align version/loader when instance changes
+    function applyInstanceFilters(inst) {
+        if (!inst) return
+        if (inst.mc_version && inst.mc_version.length > 0) {
+            selectedVersion = inst.mc_version
+            selectedVersions = [inst.mc_version]
+        }
+        if (inst.loader && inst.loader !== "vanilla") {
+            selectedLoader = inst.loader
+            selectedLoaders = [inst.loader]
+        } else {
+            selectedLoader = ""
+            selectedLoaders = []
+        }
+    }
+
+    function selectInstanceForBrowse(id) {
+        if (!id || id.length === 0) {
+            selectedInstanceId = ""
+            return
+        }
+        if (selectedInstanceId === id) {
+            applyInstanceFilters(currentInstance)
+            triggerSearch(true)
+        } else {
+            selectedInstanceId = id
+        }
+    }
+
     onSelectedInstanceIdChanged: {
         if (currentInstance) {
-            if (currentInstance.mc_version && currentInstance.mc_version.length > 0) {
-                selectedVersion = currentInstance.mc_version
-                selectedVersions = [currentInstance.mc_version]
-            }
-            if (currentInstance.loader && currentInstance.loader !== "vanilla") {
-                selectedLoader = currentInstance.loader
-                selectedLoaders = [currentInstance.loader]
-            } else {
-                selectedLoader = ""
-                selectedLoaders = []
-            }
+            applyInstanceFilters(currentInstance)
         }
         triggerSearch(true)
     }

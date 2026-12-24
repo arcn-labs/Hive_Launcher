@@ -7,6 +7,7 @@ pub mod markdown;
 pub mod modpack;
 pub mod modrinth;
 pub mod types;
+pub mod updates;
 
 use anyhow::Result;
 use std::collections::HashMap;

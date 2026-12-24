@@ -108,12 +108,21 @@ fn sample_grid(path: &Path) -> Option<(u32, u32, Vec<Rgb>)> {
         return None;
     }
 
-    let mut rgb_pixels = Vec::with_capacity((width * height) as usize);
-    for chunk in bgra.chunks_exact(4) {
-        rgb_pixels.push(Rgb::new(chunk[2], chunk[1], chunk[0]));
+    let step = (((width as u64 * height as u64) / 4096) as f64).sqrt().floor() as usize;
+    let step = step.max(1);
+    let dw = (width as usize).div_ceil(step) as u32;
+    let dh = (height as usize).div_ceil(step) as u32;
+    let mut downsampled = Vec::with_capacity((dw * dh) as usize);
+    let stride = width as usize * 4;
+    for y in (0..height as usize).step_by(step) {
+        let row = y * stride;
+        for x in (0..width as usize).step_by(step) {
+            let idx = row + x * 4;
+            if idx + 2 < bgra.len() {
+                downsampled.push(Rgb::new(bgra[idx + 2], bgra[idx + 1], bgra[idx]));
+            }
+        }
     }
-
-    let (dw, dh, downsampled) = palette::downsample_rgb(&rgb_pixels, width, height);
     Some((dw, dh, downsampled))
 }
 
@@ -175,18 +184,53 @@ pub fn parse_gsettings_wallpaper_uri(raw: &str) -> Option<PathBuf> {
 }
 
 pub fn parse_kde_wallpaper_config(content: &str) -> Option<PathBuf> {
-    let mut found: Option<PathBuf> = None;
-    for line in content.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("Image=") {
+    // Parse containment sections so we prefer the active primary screen (lastScreen=0)
+    // instead of blindly grabbing the last Image= line (which can be a stale disconnected screen).
+    let mut primary_screen_img: Option<PathBuf> = None;
+    let mut first_img: Option<PathBuf> = None;
+    let mut screen_map: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+    let mut images: Vec<(String, PathBuf)> = Vec::new();
+    let mut cur_containment: Option<String> = None;
+
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            let inner = &line[1..line.len() - 1];
+            if let Some(rest) = inner.strip_prefix("Containments][") {
+                let cid = rest.split("][").next().unwrap_or(rest).to_string();
+                cur_containment = Some(cid);
+            } else {
+                cur_containment = None;
+            }
+            continue;
+        }
+        let Some(ref cid) = cur_containment else {
+            continue;
+        };
+        if let Some(val) = line.strip_prefix("lastScreen=") {
+            if let Ok(screen) = val.trim().parse::<i32>() {
+                screen_map.insert(cid.clone(), screen);
+            }
+        } else if let Some(rest) = line.strip_prefix("Image=") {
             if let Some(path) = parse_gsettings_wallpaper_uri(rest)
                 && path.extension().is_some()
             {
-                found = Some(path);
+                if first_img.is_none() {
+                    first_img = Some(path.clone());
+                }
+                images.push((cid.clone(), path));
             }
         }
     }
-    found
+
+    for (cid, path) in images {
+        if screen_map.get(&cid).copied() == Some(0) {
+            primary_screen_img = Some(path);
+            break;
+        }
+    }
+
+    primary_screen_img.or(first_img)
 }
 
 pub fn parse_fehbg_wallpaper(content: &str) -> Option<PathBuf> {

@@ -22,6 +22,7 @@ NativeWindow {
     property string page: AppController.currentPage.length > 0 ? AppController.currentPage : "home"
     property string pendingSettingsSection: ""
     property bool pendingCreateInstance: false
+    property string pendingExploreInstanceId: ""
 
     function openCreateInstance() {
         window.page = "instances"
@@ -29,6 +30,16 @@ NativeWindow {
             pageLoader.item.openCreateModal()
         } else {
             window.pendingCreateInstance = true
+        }
+    }
+
+    function openExploreForInstance(instanceId) {
+        window.page = "explore"
+        if (explorePageLoader.item && typeof explorePageLoader.item.selectInstanceForBrowse === "function") {
+            explorePageLoader.item.selectInstanceForBrowse(instanceId)
+            window.pendingExploreInstanceId = ""
+        } else {
+            window.pendingExploreInstanceId = instanceId
         }
     }
     onPageChanged: if (AppController.currentPage !== page) AppController.currentPage = page
@@ -808,7 +819,13 @@ NativeWindow {
                     Component.onCompleted: window.addCaptionHole(notifTopBtnWrap)
 
                     property var tasks: []
+                    property var batchUpdateItems: [] // tracks individual filenames in current batch update
                     property int unreadCount: 0
+                    property bool toastVisible: false
+                    property string toastTitle: ""
+                    property string toastBody: ""
+                    property bool toastError: false
+                    property real toastRemaining: 1.0 // 1.0 -> 0.0 over 5s
                     readonly property bool hasActive: {
                         for (var i = 0; i < tasks.length; i++) {
                             if (!tasks[i].done) return true
@@ -816,10 +833,84 @@ NativeWindow {
                         return false
                     }
 
+                    function showToast(title, body, isError) {
+                        toastTitle = title
+                        toastBody = body
+                        toastError = !!isError
+                        toastRemaining = 1.0
+                        toastVisible = true
+                        toastTick.restart()
+                    }
+
+                    Timer {
+                        id: toastTick
+                        interval: 50
+                        repeat: true
+                        running: notifTopBtnWrap.toastVisible && !toastHover.hovered
+                        onTriggered: {
+                            notifTopBtnWrap.toastRemaining -= (50 / 5000)
+                            if (notifTopBtnWrap.toastRemaining <= 0) {
+                                notifTopBtnWrap.toastRemaining = 0
+                                notifTopBtnWrap.toastVisible = false
+                                stop()
+                            }
+                        }
+                    }
+
                     Connections {
                         target: AppController
                         function onDownloadProgress(taskId, title, detail, progress, done, error) {
                             var list = notifTopBtnWrap.tasks.slice()
+
+                            // Group batch mod updates (upd-*) into ONE summary notification entry
+                            if (taskId && taskId.indexOf("upd-") === 0) {
+                                var bItems = notifTopBtnWrap.batchUpdateItems.slice()
+                                var bFound = false
+                                for (var b = 0; b < bItems.length; b++) {
+                                    if (bItems[b].id === taskId) {
+                                        bItems[b] = { id: taskId, title: title, done: done, error: error }
+                                        bFound = true
+                                        break
+                                    }
+                                }
+                                if (!bFound) {
+                                    bItems.push({ id: taskId, title: title, done: done, error: error })
+                                }
+                                notifTopBtnWrap.batchUpdateItems = bItems
+
+                                var bDone = 0
+                                var bErr = 0
+                                var bNames = []
+                                for (var k = 0; k < bItems.length; k++) {
+                                    if (bItems[k].done) bDone++
+                                    if (bItems[k].error) bErr++
+                                    if (bNames.length < 4) bNames.push(bItems[k].title)
+                                }
+                                var allDone = (bDone >= bItems.length)
+                                var summaryTitle = allDone
+                                    ? qsTr("Updated %1 file(s)").arg(bItems.length)
+                                    : qsTr("Updating %1 / %2 files…").arg(bDone).arg(bItems.length)
+                                var summaryDetail = bNames.join(", ") + (bItems.length > 4 ? qsTr(" +%1 more").arg(bItems.length - 4) : "")
+                                var summaryPct = bItems.length > 0 ? (bDone / bItems.length) : 0
+
+                                var gIdx = -1
+                                for (var g = 0; g < list.length; g++) {
+                                    if (list[g].id === "__batch_updates__") { gIdx = g; break }
+                                }
+                                var entry = { id: "__batch_updates__", title: summaryTitle, detail: summaryDetail, progress: summaryPct, done: allDone, error: bErr > 0 }
+                                if (gIdx >= 0) list[gIdx] = entry
+                                else list.unshift(entry)
+
+                                if (list.length > 50) list = list.slice(0, 50)
+                                notifTopBtnWrap.tasks = list
+                                if (!notifPopup.opened) notifTopBtnWrap.unreadCount += 1
+                                if (!notifPopup.opened && allDone) {
+                                    notifTopBtnWrap.showToast(summaryTitle, summaryDetail, bErr > 0)
+                                    notifTopBtnWrap.batchUpdateItems = []
+                                }
+                                return
+                            }
+
                             var found = false
                             for (var i = 0; i < list.length; i++) {
                                 if (list[i].id === taskId) {
@@ -831,9 +922,126 @@ NativeWindow {
                             if (!found) {
                                 list.unshift({ id: taskId, title: title, detail: detail, progress: progress, done: done, error: error })
                             }
-                            if (list.length > 15) list = list.slice(0, 15)
+                            if (list.length > 50) list = list.slice(0, 50)
                             notifTopBtnWrap.tasks = list
                             if (!notifPopup.opened) notifTopBtnWrap.unreadCount += 1
+                            // Show OneClient-style floating toast when started or finished
+                            if (!notifPopup.opened && (done || !found)) {
+                                notifTopBtnWrap.showToast(title, detail, error)
+                            }
+                        }
+                        function onToast(message) {
+                            if (!notifPopup.opened && message && message.length > 0) {
+                                notifTopBtnWrap.showToast(qsTr("Notification"), message, false)
+                            }
+                        }
+                    }
+
+                    // OneClient-style floating toast popup with hover-pause timer bar
+                    Popup {
+                        id: oneClientToast
+                        y: parent.height + 10
+                        x: parent.width - width
+                        width: 320
+                        padding: 0
+                        visible: notifTopBtnWrap.toastVisible && !notifPopup.opened
+                        modal: false
+                        focus: false
+                        closePolicy: Popup.NoAutoClose
+
+                        background: Rectangle {
+                            radius: Theme.radiusLg
+                            color: Theme.surfaceContainerHigh
+                            border.width: 1
+                            border.color: notifTopBtnWrap.toastError ? Theme.error : Theme.outlineVariant
+                        }
+
+                        contentItem: ColumnLayout {
+                            spacing: 10
+                            HoverHandler { id: toastHover }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.margins: 14
+                                Layout.bottomMargin: 2
+                                spacing: 12
+
+                                Icon {
+                                    Layout.alignment: Qt.AlignTop
+                                    width: 22; height: 22
+                                    path: notifTopBtnWrap.toastError ? Icons.warning : Icons.download
+                                    color: notifTopBtnWrap.toastError ? Theme.error : Theme.primary
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "bodySmall"
+                                        font.weight: Font.Bold
+                                        elide: Text.ElideRight
+                                        text: notifTopBtnWrap.toastTitle
+                                    }
+                                    Txt {
+                                        Layout.fillWidth: true
+                                        role: "caption"
+                                        muted: true
+                                        wrapMode: Text.WordWrap
+                                        text: notifTopBtnWrap.toastBody
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 14
+                                Layout.rightMargin: 14
+                                Layout.bottomMargin: 2
+                                spacing: 8
+
+                                Button {
+                                    Layout.fillWidth: true
+                                    size: "sm"
+                                    variant: "outline"
+                                    text: qsTr("Dismiss")
+                                    onClicked: notifTopBtnWrap.toastVisible = false
+                                }
+                                Button {
+                                    Layout.fillWidth: true
+                                    size: "sm"
+                                    variant: "fill"
+                                    text: qsTr("View")
+                                    onClicked: {
+                                        notifTopBtnWrap.toastVisible = false
+                                        notifTopBtnWrap.unreadCount = 0
+                                        notifPopup.open()
+                                    }
+                                }
+                            }
+
+                            // Inset rounded timer bar (never pokes outside rounded card corners)
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 16
+                                Layout.rightMargin: 16
+                                Layout.bottomMargin: 10
+                                height: 3
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 2
+                                    color: Qt.rgba(1, 1, 1, 0.08)
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width * Math.max(0, Math.min(1, notifTopBtnWrap.toastRemaining))
+                                    radius: 2
+                                    color: notifTopBtnWrap.toastError ? Theme.error : Theme.primary
+                                }
+                            }
                         }
                     }
 
@@ -924,13 +1132,33 @@ NativeWindow {
                                 text: qsTr("No active downloads or notifications.")
                             }
 
-                            Column {
+                            Flickable {
                                 Layout.fillWidth: true
-                                spacing: 8
+                                Layout.preferredHeight: Math.min(320, notifListCol.implicitHeight)
+                                contentWidth: width
+                                contentHeight: notifListCol.implicitHeight
+                                clip: true
                                 visible: notifTopBtnWrap.tasks.length > 0
+                                boundsBehavior: Flickable.StopAtBounds
 
-                                Repeater {
-                                    model: notifTopBtnWrap.tasks.slice(0, 6)
+                                ScrollBar.vertical: ScrollBar {
+                                    policy: ScrollBar.AsNeeded
+                                    width: 3
+                                    background: Item {}
+                                    contentItem: Rectangle {
+                                        implicitWidth: 3
+                                        radius: 2
+                                        color: parent.pressed ? Theme.primary : (parent.hovered ? Theme.outline : Qt.rgba(Theme.outlineVariant.r, Theme.outlineVariant.g, Theme.outlineVariant.b, 0.5))
+                                    }
+                                }
+
+                                Column {
+                                    id: notifListCol
+                                    width: parent.width - 6
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: notifTopBtnWrap.tasks
                                     Rectangle {
                                         required property var modelData
                                         width: parent.width
@@ -972,17 +1200,18 @@ NativeWindow {
                                                 text: modelData.detail
                                             }
 
-                                            Rectangle {
-                                                visible: !modelData.done
-                                                width: parent.width
-                                                height: 4
-                                                radius: 2
-                                                color: Theme.surfaceContainerHighest
                                                 Rectangle {
-                                                    height: parent.height
-                                                    width: Math.max(6, parent.width * Math.min(1, Math.max(0, modelData.progress || 0)))
+                                                    visible: !modelData.done
+                                                    width: parent.width
+                                                    height: 4
                                                     radius: 2
-                                                    color: "#1BD96A"
+                                                    color: Theme.surfaceContainerHighest
+                                                    Rectangle {
+                                                        height: parent.height
+                                                        width: Math.max(6, parent.width * Math.min(1, Math.max(0, modelData.progress || 0)))
+                                                        radius: 2
+                                                        color: "#1BD96A"
+                                                    }
                                                 }
                                             }
                                         }
@@ -1355,8 +1584,7 @@ NativeWindow {
                 Loader {
                     id: homePageLoader
                     anchors.fill: parent
-                    property bool visited: window.page === "home" || window.page === ""
-                    onVisitedChanged: if (visited) active = pageLoader.isReady
+                    property bool visited: true
                     active: pageLoader.isReady && (visited || window.page === "home" || window.page === "")
                     source: "qrc:/qt/qml/app/nectar/qml/pages/HomePage.qml"
                     visible: window.page === "home" || window.page === ""
@@ -1395,6 +1623,10 @@ NativeWindow {
                         visited = true
                         if ("active" in item) item.active = Qt.binding(() => explorePageLoader.visible)
                         pageLoader.wirePage(item)
+                        if (window.pendingExploreInstanceId.length > 0 && typeof item.selectInstanceForBrowse === "function") {
+                            item.selectInstanceForBrowse(window.pendingExploreInstanceId)
+                            window.pendingExploreInstanceId = ""
+                        }
                     }
                 }
 

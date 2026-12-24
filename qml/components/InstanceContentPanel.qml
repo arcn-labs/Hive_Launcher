@@ -25,6 +25,134 @@ Item {
     property int selectedCount: 0
     property int visibleEnabledCount: 0
     property var categoryCounts: ({ all: 0, mod: 0, resourcepack: 0, shaderpack: 0, datapack: 0 })
+    property bool checkingUpdates: false
+    property var pendingUpdates: []
+    property var updateSelectedMap: ({})
+    property bool updateBatchRunning: false
+    property int updateBatchDone: 0
+    property int updateBatchTotal: 0
+    property string updateBatchCurrentName: ""
+    property var versionSwitchTarget: null
+    property var compatibleVersions: []
+    property bool loadingVersions: false
+
+    readonly property int selectedUpdateCount: {
+        var c = 0
+        for (var i = 0; i < pendingUpdates.length; i++) {
+            if (updateSelectedMap[pendingUpdates[i].filename] !== false) c++
+        }
+        return c
+    }
+
+    function toggleAllUpdates() {
+        var allSelected = (selectedUpdateCount === pendingUpdates.length)
+        var next = {}
+        for (var i = 0; i < pendingUpdates.length; i++) {
+            next[pendingUpdates[i].filename] = !allSelected
+        }
+        updateSelectedMap = next
+    }
+
+    function toggleSingleUpdate(fname) {
+        var next = Object.assign({}, updateSelectedMap)
+        next[fname] = (next[fname] === false) ? true : false
+        updateSelectedMap = next
+    }
+
+    function currentInstanceMeta() {
+        try {
+            var list = JSON.parse(AppController.instancesJson || "[]")
+            for (var i = 0; i < list.length; i++) {
+                if (list[i].id === panel.instanceId) return list[i]
+            }
+        } catch(e) {}
+        return null
+    }
+
+    function runCheckUpdates() {
+        var meta = currentInstanceMeta()
+        if (!meta) return
+        checkingUpdates = true
+        AppController.checkModUpdates(panel.instanceId, meta.mc_version || "", meta.loader || "")
+    }
+
+    function openUpdateReview() {
+        var next = {}
+        for (var i = 0; i < pendingUpdates.length; i++) {
+            next[pendingUpdates[i].filename] = true
+        }
+        updateSelectedMap = next
+        updateBatchRunning = false
+        updateBatchDone = 0
+        updateBatchTotal = 0
+        updateBatchCurrentName = ""
+        updateReviewPopup.open()
+    }
+
+    function runSelectedUpdates() {
+        var chosen = []
+        for (var i = 0; i < pendingUpdates.length; i++) {
+            if (updateSelectedMap[pendingUpdates[i].filename] !== false) {
+                chosen.push(pendingUpdates[i])
+            }
+        }
+        if (chosen.length === 0) return
+        updateBatchRunning = true
+        updateBatchDone = 0
+        updateBatchTotal = chosen.length
+        updateBatchCurrentName = chosen[0].latestFilename || chosen[0].filename
+        for (var j = 0; j < chosen.length; j++) {
+            AppController.applyModUpdate(panel.instanceId, chosen[j].filename, chosen[j].downloadUrl, chosen[j].latestFilename)
+        }
+    }
+
+    function openVersionSwitcher(filename, displayName) {
+        var meta = currentInstanceMeta()
+        if (!meta) return
+        versionSwitchTarget = { filename: filename, name: displayName }
+        compatibleVersions = []
+        loadingVersions = true
+        versionSwitcherPopup.open()
+        AppController.listModVersionsByHash(panel.instanceId, filename, meta.mc_version || "", meta.loader || "")
+    }
+
+    Connections {
+        target: AppController
+        function onModUpdatesChecked(success, updatesJson) {
+            panel.checkingUpdates = false
+            if (!success) return
+            try {
+                panel.pendingUpdates = JSON.parse(updatesJson || "[]")
+            } catch(e) {
+                panel.pendingUpdates = []
+            }
+        }
+        function onDownloadProgress(taskId, title, detail, progress, done, error) {
+            if (!panel.updateBatchRunning || !taskId || taskId.indexOf("upd-") !== 0) return
+            panel.updateBatchCurrentName = title
+            if (done) {
+                panel.updateBatchDone += 1
+                if (panel.updateBatchDone >= panel.updateBatchTotal) {
+                    panel.updateBatchRunning = false
+                    panel.pendingUpdates = []
+                    updateReviewPopup.close()
+                    panel.reload()
+                }
+            }
+        }
+        function onModVersionsListed(success, versionsJson) {
+            panel.loadingVersions = false
+            if (!success) {
+                panel.compatibleVersions = []
+                return
+            }
+            try {
+                panel.compatibleVersions = JSON.parse(versionsJson || "[]")
+            } catch(e) {
+                panel.compatibleVersions = []
+            }
+        }
+    }
 
     // Stable diff-patched model: toggling or deleting updates ONLY the affected row in-place
     // without destroying/recreating other delegates or interrupting Toggle animations.
@@ -1046,6 +1174,38 @@ Item {
 
                         Item { Layout.fillWidth: true }
 
+                        // Check Updates / Update All Button
+                        Button {
+                            implicitHeight: 28
+                            size: "sm"
+                            variant: panel.pendingUpdates.length > 0 ? "fill" : "tonal"
+                            text: panel.checkingUpdates
+                                ? qsTr("Checking…")
+                                : (panel.pendingUpdates.length > 0
+                                    ? qsTr("Update All (%1)").arg(panel.pendingUpdates.length)
+                                    : qsTr("Check Updates"))
+                            enabled: !panel.checkingUpdates
+                            onClicked: {
+                                if (panel.pendingUpdates.length > 0) {
+                                    panel.openUpdateReview()
+                                } else {
+                                    panel.runCheckUpdates()
+                                }
+                            }
+                        }
+
+                        // Add Content Button (jumps to Explore with this instance)
+                        Button {
+                            implicitHeight: 28
+                            size: "sm"
+                            variant: "fill"
+                            text: qsTr("+ Add Content")
+                            onClicked: {
+                                AppController.selectInstance(panel.instanceId)
+                                panel.browseRequested()
+                            }
+                        }
+
                         // Native Nectar Segmented Control (System/Light/Dark sliding pill style)
                         Segmented {
                             implicitHeight: 28
@@ -1327,6 +1487,22 @@ Item {
                                         delegateRoot.subfolder,
                                         delegateRoot.item_filename
                                     )
+                                }
+
+                                // Fixed-width slot for Quick Version Switcher (keeps all content rows aligned!)
+                                Item {
+                                    Layout.preferredWidth: 32
+                                    Layout.alignment: Qt.AlignVCenter
+                                    height: 32
+
+                                    IconButton {
+                                        anchors.centerIn: parent
+                                        visible: delegateRoot.content_type === "mod"
+                                        iconPath: Icons.history
+                                        iconSize: 15
+                                        label: qsTr("Switch Version")
+                                        onClicked: panel.openVersionSwitcher(delegateRoot.item_filename, delegateRoot.item_name)
+                                    }
                                 }
 
                                 // Row Actions Menu (...) -> opens right below the 3-dot button
@@ -1710,6 +1886,351 @@ Item {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // In-Instance Mod Version Switcher Popup (centered in window + rich metadata)
+    Popup {
+        id: versionSwitcherPopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent ? parent.width - 64 : 560, 560)
+        height: 460
+        modal: true
+        padding: 22
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+        background: Rectangle {
+            radius: Theme.radiusLg
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Icon { width: 18; height: 18; path: Icons.history; color: Theme.primary }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Txt {
+                        Layout.fillWidth: true
+                        role: "title"
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                        text: panel.versionSwitchTarget ? panel.versionSwitchTarget.name : qsTr("Switch Version")
+                    }
+                    Txt {
+                        role: "caption"
+                        muted: true
+                        text: qsTr("%1 compatible version(s)").arg(panel.compatibleVersions.length)
+                    }
+                }
+                IconButton {
+                    iconPath: Icons.close
+                    iconSize: 15
+                    onClicked: versionSwitcherPopup.close()
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; height: 1; color: Theme.outlineVariant }
+
+            Spinner {
+                Layout.alignment: Qt.AlignHCenter
+                visible: panel.loadingVersions
+            }
+
+            Txt {
+                Layout.alignment: Qt.AlignHCenter
+                visible: !panel.loadingVersions && panel.compatibleVersions.length === 0
+                role: "bodySmall"
+                muted: true
+                text: qsTr("No compatible Modrinth versions found for this file.")
+            }
+
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: !panel.loadingVersions && panel.compatibleVersions.length > 0
+                clip: true
+                spacing: 8
+                boundsBehavior: Flickable.StopAtBounds
+                model: panel.compatibleVersions
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool isCurrent: !!(panel.versionSwitchTarget && panel.versionSwitchTarget.filename === modelData.filename)
+                    width: parent ? parent.width - 6 : 480
+                    implicitHeight: verItemCol.implicitHeight + 20
+                    radius: 10
+                    color: isCurrent
+                        ? Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.12)
+                        : (verRowHov.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh)
+                    border.width: 1
+                    border.color: isCurrent ? "#1BD96A" : Theme.outlineVariant
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        spacing: 12
+
+                        ColumnLayout {
+                            id: verItemCol
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            Row {
+                                spacing: 8
+                                Txt {
+                                    role: "bodySmall"
+                                    font.weight: Font.DemiBold
+                                    text: modelData.versionNumber || modelData.name || ""
+                                    color: parent.parent.parent.isCurrent ? "#1BD96A" : Theme.surfaceContent
+                                }
+                                Rectangle {
+                                    visible: parent.parent.parent.parent.isCurrent
+                                    implicitHeight: 18
+                                    implicitWidth: curTxt.implicitWidth + 12
+                                    radius: 9
+                                    color: Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.2)
+                                    Txt { id: curTxt; anchors.centerIn: parent; role: "caption"; text: qsTr("Current"); color: "#1BD96A" }
+                                }
+                            }
+
+                            Txt {
+                                Layout.fillWidth: true
+                                role: "caption"
+                                muted: true
+                                elide: Text.ElideMiddle
+                                text: (modelData.filename || "")
+                                    + (modelData.sizeBytes > 0 ? (" • " + panel.formatBytes(modelData.sizeBytes)) : "")
+                                    + (modelData.datePublished ? (" • " + modelData.datePublished.slice(0, 10)) : "")
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 5
+                                Repeater {
+                                    model: (modelData.loaders || []).slice(0, 3)
+                                    Rectangle {
+                                        implicitHeight: 18
+                                        implicitWidth: ldrBadgeTxt.implicitWidth + 10
+                                        radius: 6
+                                        color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.14)
+                                        Txt { id: ldrBadgeTxt; anchors.centerIn: parent; role: "caption"; text: modelData; color: Theme.primary }
+                                    }
+                                }
+                                Repeater {
+                                    model: (modelData.gameVersions || []).slice(0, 4)
+                                    Rectangle {
+                                        implicitHeight: 18
+                                        implicitWidth: gvBadgeTxt.implicitWidth + 10
+                                        radius: 6
+                                        color: Qt.rgba(1, 1, 1, 0.06)
+                                        Txt { id: gvBadgeTxt; anchors.centerIn: parent; role: "caption"; text: modelData; color: Theme.surfaceContentVariant }
+                                    }
+                                }
+                            }
+                        }
+
+                        Button {
+                            text: parent.parent.isCurrent ? qsTr("Installed") : qsTr("Use")
+                            variant: parent.parent.isCurrent ? "outline" : "fill"
+                            size: "sm"
+                            enabled: !parent.parent.isCurrent
+                            onClicked: {
+                                if (panel.versionSwitchTarget) {
+                                    AppController.applyModUpdate(
+                                        panel.instanceId,
+                                        panel.versionSwitchTarget.filename,
+                                        modelData.downloadUrl,
+                                        modelData.filename
+                                    )
+                                }
+                                versionSwitcherPopup.close()
+                            }
+                        }
+                    }
+
+                    HoverHandler { id: verRowHov }
+                }
+            }
+        }
+    }
+
+    // Update All Review & Live Progress Popup
+    Popup {
+        id: updateReviewPopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent ? parent.width - 64 : 580, 580)
+        height: 480
+        modal: true
+        padding: 22
+        closePolicy: panel.updateBatchRunning ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
+
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
+        background: Rectangle {
+            radius: Theme.radiusLg
+            color: Theme.surfaceContainer
+            border.width: 1
+            border.color: Theme.outlineVariant
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Txt {
+                        role: "title"
+                        font.weight: Font.DemiBold
+                        text: panel.updateBatchRunning
+                            ? qsTr("Updating %1 / %2 mods…").arg(panel.updateBatchDone).arg(panel.updateBatchTotal)
+                            : qsTr("Review Updates (%1)").arg(panel.pendingUpdates.length)
+                    }
+                    Txt {
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                        role: "caption"
+                        muted: true
+                        text: panel.updateBatchRunning
+                            ? panel.updateBatchCurrentName
+                            : qsTr("%1 selected to update").arg(panel.selectedUpdateCount)
+                    }
+                }
+                Button {
+                    visible: !panel.updateBatchRunning
+                    size: "sm"
+                    variant: "outline"
+                    text: panel.selectedUpdateCount === panel.pendingUpdates.length ? qsTr("Deselect All") : qsTr("Select All")
+                    onClicked: panel.toggleAllUpdates()
+                }
+                IconButton {
+                    visible: !panel.updateBatchRunning
+                    iconPath: Icons.close
+                    iconSize: 15
+                    onClicked: updateReviewPopup.close()
+                }
+            }
+
+            // Live batch progress bar
+            Rectangle {
+                Layout.fillWidth: true
+                visible: panel.updateBatchRunning
+                height: 6
+                radius: 3
+                color: Theme.surfaceContainerHighest
+                Rectangle {
+                    height: parent.height
+                    width: parent.width * (panel.updateBatchTotal > 0 ? panel.updateBatchDone / panel.updateBatchTotal : 0)
+                    radius: 3
+                    color: "#1BD96A"
+                    Behavior on width { NumberAnimation { duration: 150 } }
+                }
+            }
+
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                boundsBehavior: Flickable.StopAtBounds
+                model: panel.pendingUpdates
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property bool checked: panel.updateSelectedMap[modelData.filename] !== false
+                    width: parent ? parent.width - 6 : 500
+                    height: 54
+                    radius: 8
+                    color: checked
+                        ? Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.08)
+                        : Theme.surfaceContainerHigh
+                    border.width: 1
+                    border.color: checked ? Qt.rgba(0x1B/255, 0xD9/255, 0x6A/255, 0.45) : Theme.outlineVariant
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+
+                        Rectangle {
+                            width: 18; height: 18
+                            radius: 5
+                            color: parent.parent.checked ? "#1BD96A" : "transparent"
+                            border.width: 1
+                            border.color: parent.parent.checked ? "#1BD96A" : Theme.outlineVariant
+                            Icon {
+                                anchors.centerIn: parent
+                                width: 11; height: 11
+                                path: Icons.check
+                                color: "#07180D"
+                                visible: parent.parent.parent.checked
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Txt {
+                                Layout.fillWidth: true
+                                role: "bodySmall"
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideMiddle
+                                text: modelData.filename
+                            }
+                            Txt {
+                                Layout.fillWidth: true
+                                role: "caption"
+                                color: "#1BD96A"
+                                elide: Text.ElideMiddle
+                                text: "→ " + modelData.latestVersionNumber
+                                    + (modelData.sizeBytes > 0 ? (" • " + panel.formatBytes(modelData.sizeBytes)) : "")
+                            }
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !panel.updateBatchRunning
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.toggleSingleUpdate(modelData.filename)
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Cancel")
+                    variant: "outline"
+                    size: "md"
+                    enabled: !panel.updateBatchRunning
+                    onClicked: updateReviewPopup.close()
+                }
+                Button {
+                    text: panel.updateBatchRunning
+                        ? qsTr("Updating…")
+                        : qsTr("Confirm Update (%1)").arg(panel.selectedUpdateCount)
+                    variant: "fill"
+                    size: "md"
+                    busy: panel.updateBatchRunning
+                    enabled: !panel.updateBatchRunning && panel.selectedUpdateCount > 0
+                    onClicked: panel.runSelectedUpdates()
                 }
             }
         }
