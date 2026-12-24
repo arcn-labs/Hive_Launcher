@@ -491,6 +491,20 @@ Item {
                 console.warn("Failed to parse project detail JSON:", e)
             }
         }
+
+        function onModpackInstallFinished(success, resultJson) {
+            if (!modpackModal.opened) return
+            modpackModal.creating = false
+            if (success) {
+                try {
+                    var res = JSON.parse(resultJson)
+                    if (res.instanceId) page.selectedInstanceId = res.instanceId
+                } catch(e) {}
+                modpackModal.close()
+            } else {
+                modpackModal.errorText = resultJson
+            }
+        }
     }
 
     Component.onCompleted: {
@@ -4240,6 +4254,7 @@ Item {
         property string mcVersion: "1.21.4"
         property string loaderName: "fabric"
         property bool creating: false
+        property string errorText: ""
 
         onOpened: {
             if (page.pendingModpack) {
@@ -4249,6 +4264,7 @@ Item {
                 var ldrs = page.pendingModpack.loaders || []
                 loaderName = (ldrs.length > 0 && ldrs[0]) ? ldrs[0].toLowerCase() : "fabric"
                 creating = false
+                errorText = ""
             }
         }
 
@@ -4351,6 +4367,15 @@ Item {
                 }
             }
 
+            Txt {
+                Layout.fillWidth: true
+                visible: modpackModal.errorText.length > 0
+                role: "caption"
+                wrapMode: Text.WordWrap
+                color: Theme.error
+                text: modpackModal.errorText
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 10
@@ -4359,30 +4384,23 @@ Item {
                     text: qsTr("Cancel")
                     variant: "outline"
                     size: "md"
+                    enabled: !modpackModal.creating
                     onClicked: modpackModal.close()
                 }
                 Button {
-                    text: modpackModal.creating ? qsTr("Creating…") : qsTr("Create Instance")
+                    text: modpackModal.creating ? qsTr("Downloading & Installing…") : qsTr("Install Modpack")
                     variant: "fill"
                     size: "md"
-                    enabled: !modpackModal.creating && modpackModal.instanceName.trim().length > 0
+                    busy: modpackModal.creating
+                    enabled: !modpackModal.creating && modpackModal.instanceName.trim().length > 0 && page.pendingModpack !== null
                     onClicked: {
                         modpackModal.creating = true
-                        var newId = AppController.createInstance(
-                            modpackModal.instanceName.trim(),
-                            modpackModal.mcVersion,
-                            modpackModal.loaderName,
-                            "",
-                            "grass-block",
-                            "solid",
-                            "#1BD96A",
-                            "#0B5D2E"
+                        modpackModal.errorText = ""
+                        AppController.installModpackRemote(
+                            page.pendingModpack.source || page.source,
+                            page.pendingModpack.id,
+                            modpackModal.instanceName.trim()
                         )
-                        modpackModal.creating = false
-                        if (newId && newId.length > 0) {
-                            page.selectedInstanceId = newId
-                        }
-                        modpackModal.close()
                     }
                 }
             }

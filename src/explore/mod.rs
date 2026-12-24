@@ -4,6 +4,7 @@
 pub mod curseforge;
 pub mod installer;
 pub mod markdown;
+pub mod modpack;
 pub mod modrinth;
 pub mod types;
 

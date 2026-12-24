@@ -474,8 +474,61 @@ pub mod qobject {
             project_id: &QString,
         );
 
+        #[qinvokable]
+        #[cxx_name = "installModpackRemote"]
+        fn install_modpack_remote(
+            self: Pin<&mut AppController>,
+            source: &QString,
+            project_id: &QString,
+            name_override: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "installModpackArchive"]
+        fn install_modpack_archive(
+            self: Pin<&mut AppController>,
+            file_path: &QString,
+            name_override: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "scanExternalLaunchers"]
+        fn scan_external_launchers(self: Pin<&mut AppController>) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "listExternalInstances"]
+        fn list_external_instances(self: Pin<&mut AppController>, launcher_id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "importExternalInstances"]
+        fn import_external_instances(
+            self: Pin<&mut AppController>,
+            launcher_id: &QString,
+            paths_json: &QString,
+        );
+
+        #[qinvokable]
+        #[cxx_name = "deleteExternalInstances"]
+        fn delete_external_instances(self: Pin<&mut AppController>, paths_json: &QString) -> QString;
+
         #[qsignal]
         fn toast(self: Pin<&mut AppController>, message: QString);
+
+        #[qsignal]
+        #[cxx_name = "modpackInstallFinished"]
+        fn modpack_install_finished(
+            self: Pin<&mut AppController>,
+            success: bool,
+            result_json: QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "externalImportFinished"]
+        fn external_import_finished(
+            self: Pin<&mut AppController>,
+            success: bool,
+            result_json: QString,
+        );
 
         #[qsignal]
         #[cxx_name = "projectDetailFetched"]
@@ -1788,6 +1841,128 @@ impl qobject::AppController {
                 }
             });
         });
+    }
+
+    pub fn install_modpack_remote(
+        self: Pin<&mut Self>,
+        source: &QString,
+        project_id: &QString,
+        name_override: &QString,
+    ) {
+        let s_source = source.to_string();
+        let s_proj = project_id.to_string();
+        let s_name = name_override.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                let name_opt = if s_name.trim().is_empty() { None } else { Some(s_name.as_str()) };
+                let installed = crate::explore::modpack::install_modpack_from_remote(
+                    &s_source,
+                    &s_proj,
+                    name_opt,
+                )
+                .await
+                .map_err(|e| format!("{e}"))?;
+                serde_json::to_string(&installed).map_err(|e| format!("JSON serialize error: {e}"))
+            }
+            .await;
+
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(json) => {
+                    app.as_mut().refresh_instances();
+                    app.as_mut().modpack_install_finished(true, QString::from(json.as_str()));
+                    app.as_mut().toast(QString::from("Modpack installed as new instance!"));
+                }
+                Err(err) => {
+                    app.as_mut().modpack_install_finished(false, QString::from(err.as_str()));
+                    app.as_mut().toast(QString::from(format!("Modpack install failed: {err}").as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn install_modpack_archive(
+        self: Pin<&mut Self>,
+        file_path: &QString,
+        name_override: &QString,
+    ) {
+        let raw_path = file_path.to_string();
+        let clean_path = raw_path
+            .strip_prefix("file://")
+            .unwrap_or(&raw_path)
+            .to_string();
+        let s_name = name_override.to_string();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let res: Result<String, String> = async {
+                let name_opt = if s_name.trim().is_empty() { None } else { Some(s_name.as_str()) };
+                let installed = crate::explore::modpack::install_modpack_from_archive(
+                    std::path::Path::new(&clean_path),
+                    name_opt,
+                )
+                .await
+                .map_err(|e| format!("{e}"))?;
+                serde_json::to_string(&installed).map_err(|e| format!("JSON serialize error: {e}"))
+            }
+            .await;
+
+            let _ = qt_thread.queue(move |mut app| match res {
+                Ok(json) => {
+                    app.as_mut().refresh_instances();
+                    app.as_mut().modpack_install_finished(true, QString::from(json.as_str()));
+                    app.as_mut().toast(QString::from("Modpack archive imported!"));
+                }
+                Err(err) => {
+                    app.as_mut().modpack_install_finished(false, QString::from(err.as_str()));
+                    app.as_mut().toast(QString::from(format!("Archive import failed: {err}").as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn scan_external_launchers(self: Pin<&mut Self>) -> QString {
+        let found = crate::instance::importer::scan_launchers();
+        let json = serde_json::to_string(&found).unwrap_or_else(|_| "[]".to_string());
+        QString::from(json.as_str())
+    }
+
+    pub fn list_external_instances(self: Pin<&mut Self>, launcher_id: &QString) -> QString {
+        let lid = launcher_id.to_string();
+        let found = crate::instance::importer::list_launcher_instances(&lid);
+        let json = serde_json::to_string(&found).unwrap_or_else(|_| "[]".to_string());
+        QString::from(json.as_str())
+    }
+
+    pub fn import_external_instances(
+        self: Pin<&mut Self>,
+        launcher_id: &QString,
+        paths_json: &QString,
+    ) {
+        let lid = launcher_id.to_string();
+        let paths: Vec<String> = serde_json::from_str(&paths_json.to_string()).unwrap_or_default();
+        let runtime = crate::auth::runtime();
+        let qt_thread = self.qt_thread();
+
+        runtime.spawn(async move {
+            let summary = crate::instance::importer::import_external_instances(&lid, paths).await;
+            let json = serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
+            let _ = qt_thread.queue(move |mut app| {
+                app.as_mut().refresh_instances();
+                app.as_mut().external_import_finished(summary.imported > 0, QString::from(json.as_str()));
+            });
+        });
+    }
+
+    pub fn delete_external_instances(self: Pin<&mut Self>, paths_json: &QString) -> QString {
+        let paths: Vec<String> = serde_json::from_str(&paths_json.to_string()).unwrap_or_default();
+        match crate::instance::importer::delete_external_instances(paths) {
+            Ok(count) => QString::from(format!("{{\"ok\":true,\"deleted\":{count}}}").as_str()),
+            Err(err) => QString::from(format!("{{\"ok\":false,\"error\":{:?}}}", err).as_str()),
+        }
     }
 
     pub fn resolve_content_dependencies(

@@ -3,6 +3,7 @@
 
 pub mod data;
 pub mod icon;
+pub mod importer;
 pub mod service;
 pub mod version;
 
