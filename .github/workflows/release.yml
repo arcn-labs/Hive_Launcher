@@ -41,63 +41,156 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
+            qt_host: linux
+            qt_arch: linux_gcc_64
+            ld_arch: x86_64
+            nfpm_arch: x86_64
           - arch: arm64
             runner: ubuntu-24.04-arm
+            qt_host: linux_arm64
+            qt_arch: linux_gcc_arm64
+            ld_arch: aarch64
+            nfpm_arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install Qt 6 & build dependencies
+
+      - name: Install system build & packaging dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential pkg-config clang \
-            qt6-base-dev qt6-declarative-dev qt6-quick3d-dev \
-            qml6-module-qtquick qml6-module-qtquick-controls \
-            qml6-module-qtquick-layouts qml6-module-qtquick-dialogs \
-            qml6-module-qtquick-effects qml6-module-qtquick3d
+            build-essential pkg-config clang lld curl libfuse2t64 \
+            libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libdbus-1-dev libfontconfig1-dev libfreetype-dev \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 \
+            flatpak flatpak-builder
+
+      - name: Install Qt 6.8.0 (native ${{ matrix.arch }})
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          host: ${{ matrix.qt_host }}
+          target: 'desktop'
+          arch: ${{ matrix.qt_arch }}
+          modules: 'qtquick3d qtshadertools'
+          cache: true
+
       - name: Build release binary
         run: cargo build --release
-      - name: Package Linux tar.gz
+
+      - name: Package portable tar.gz
         run: |
           PKG="nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}"
           mkdir -p "$PKG"
           cp target/release/nectar "$PKG/"
-          cp README.md "$PKG/"
+          cp README.md LICENSE "$PKG/"
           tar -czf "${PKG}.tar.gz" "$PKG"
+
+      - name: Package .deb and .rpm (nFPM)
+        env:
+          NFPM_ARCH: ${{ matrix.arch }}
+          NFPM_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          NFPM_VER=$(curl -fsSL https://api.github.com/repos/goreleaser/nfpm/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')
+          curl -fsSL -o nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_${{ matrix.nfpm_arch }}.tar.gz"
+          tar -xzf nfpm.tar.gz nfpm
+          ./nfpm package --config packaging/nfpm.yaml --packager deb --target "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.deb"
+          ./nfpm package --config packaging/nfpm.yaml --packager rpm --target "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.rpm"
+
+      - name: Package AppImage
+        continue-on-error: true
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications
+          cp target/release/nectar AppDir/usr/bin/nectar
+          cp packaging/nectar.desktop AppDir/usr/share/applications/nectar.desktop
+          curl -fsSL -o linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.ld_arch }}.AppImage"
+          curl -fsSL -o linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${{ matrix.ld_arch }}.AppImage"
+          chmod +x linuxdeploy linuxdeploy-plugin-qt
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export QML_SOURCES_PATHS="$PWD/qml"
+          export QMAKE="${Qt6_ROOT_DIR:-$QT_ROOT_DIR}/bin/qmake"
+          ./linuxdeploy --appdir AppDir --plugin qt --desktop-file packaging/nectar.desktop --output appimage
+          mv Nectar-*.AppImage "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.AppImage" || true
+
+      - name: Package Flatpak bundle
+        continue-on-error: true
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
+          flatpak-builder --user --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/app.nectar.Nectar.yml
+          flatpak build-bundle flatpak-repo "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.flatpak" app.nectar.Nectar
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
-          path: nectar-*-linux-${{ matrix.arch }}.tar.gz
+          path: |
+            nectar-*-linux-${{ matrix.arch }}.tar.gz
+            nectar-*-linux-${{ matrix.arch }}.deb
+            nectar-*-linux-${{ matrix.arch }}.rpm
+            nectar-*-linux-${{ matrix.arch }}.AppImage
+            nectar-*-linux-${{ matrix.arch }}.flatpak
 
   build-windows:
-    name: Build Windows (amd64)
+    name: Build Windows (${{ matrix.arch }})
     needs: meta
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-latest
+            qt_host: windows
+            qt_arch: win64_msvc2022_64
+          - arch: arm64
+            runner: windows-11-arm
+            qt_host: windows_arm64
+            qt_arch: win64_msvc2022_arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Install Qt 6 via aqtinstall
+
+      - name: Install Qt 6.8.0 (Windows ${{ matrix.arch }})
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.0'
-          arch: 'win64_msvc2022_64'
-          modules: 'qtquick3d'
+          host: ${{ matrix.qt_host }}
+          target: 'desktop'
+          arch: ${{ matrix.qt_arch }}
+          modules: 'qtquick3d qtshadertools'
+          cache: true
+
       - name: Build release binary
         run: cargo build --release
-      - name: Deploy Qt DLLs & package zip
+
+      - name: Deploy Qt DLLs & package portable zip
         shell: pwsh
         run: |
-          $pkg = "nectar-${{ needs.meta.outputs.tag }}-windows-amd64"
-          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
-          Copy-Item "target\release\nectar.exe" "$pkg\"
-          Copy-Item "README.md" "$pkg\"
-          windeployqt --qmldir qml --no-translations "$pkg\nectar.exe"
-          Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip" -Force
+          $pkg = "nectar-${{ needs.meta.outputs.tag }}-windows-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Copy-Item "target\release\nectar.exe" "dist\"
+          Copy-Item "README.md", "LICENSE" "dist\"
+          windeployqt --qmldir qml --no-translations "dist\nectar.exe"
+          Compress-Archive -Path "dist\*" -DestinationPath "$pkg.zip" -Force
+
+      - name: Build setup .exe installer (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" `
+            "/DAppVersion=${{ needs.meta.outputs.version }}" `
+            "/DAppTag=${{ needs.meta.outputs.tag }}" `
+            "/DAppArch=${{ matrix.arch }}" `
+            "packaging\windows\nectar.iss"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-amd64
-          path: nectar-*-windows-amd64.zip
+          name: windows-${{ matrix.arch }}
+          path: |
+            nectar-*-windows-${{ matrix.arch }}.zip
+            nectar-*-windows-${{ matrix.arch }}-setup.exe
 
   publish-release:
     name: Create Tag & GitHub Release
@@ -116,4 +209,9 @@ jobs:
           body_path: ${{ needs.meta.outputs.notes_path }}
           files: |
             artifacts/*/*.tar.gz
+            artifacts/*/*.deb
+            artifacts/*/*.rpm
+            artifacts/*/*.AppImage
+            artifacts/*/*.flatpak
             artifacts/*/*.zip
+            artifacts/*/*.exe

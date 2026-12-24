@@ -1,0 +1,24 @@
+name: "nectar"
+arch: "${NFPM_ARCH}"
+platform: "linux"
+version: "${NFPM_VERSION}"
+section: "games"
+priority: "optional"
+maintainer: "ARC <https://github.com/itsARCn/Nectar>"
+description: "A fast, modern Minecraft launcher crafted with Rust & Qt 6"
+homepage: "https://github.com/itsARCn/Nectar"
+license: "LicenseRef-Nectar-Source-Available"
+
+contents:
+  - src: target/release/nectar
+    dst: /usr/bin/nectar
+    file_info:
+      mode: 0755
+  - src: packaging/nectar.desktop
+    dst: /usr/share/applications/nectar.desktop
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/nectar/README.md
+  - src: LICENSE
+    dst: /usr/share/doc/nectar/LICENSE

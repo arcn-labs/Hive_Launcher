@@ -25,7 +25,7 @@ cargo build --release
 ```
 
 ## Releases
-Releases are built manually via GitHub Actions (`.github/workflows/release.yml`) for **Linux (`amd64` / `arm64`)** and **Windows (`amd64`)**, tagged automatically from `Cargo.toml` with notes read from `release-notes/v<major>.<minor>.md`.
+Releases are built manually via GitHub Actions (`.github/workflows/release.yml`) for **Linux (`amd64` / `arm64`)** and **Windows (`amd64` / `arm64`)**, tagged automatically from `Cargo.toml` with notes read from `release-notes/v<major>.<minor>.md`.
 
 ## License
 Licensed under the **[Nectar Source-Available Personal Use License (No Redistribution)](LICENSE)** — free to view, edit, and build for personal use, with redistribution prohibited without written permission.

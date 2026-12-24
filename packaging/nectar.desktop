@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nectar
+Comment=A fast, modern Minecraft launcher crafted with Rust & Qt 6
+Exec=nectar
+Icon=nectar
+Terminal=false
+Categories=Game;
+Keywords=minecraft;launcher;mods;modrinth;curseforge;
+StartupWMClass=nectar
