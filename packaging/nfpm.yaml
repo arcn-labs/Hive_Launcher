@@ -4,9 +4,9 @@ platform: "linux"
 version: "${NFPM_VERSION}"
 section: "games"
 priority: "optional"
-maintainer: "ARC <https://github.com/itsARCn/Hive_Launcher>"
+maintainer: "ARC <https://github.com/arcn-labs/Hive_Launcher>"
 description: "A fast, modern Minecraft launcher crafted with Rust & Qt 6"
-homepage: "https://github.com/itsARCn/Hive_Launcher"
+homepage: "https://github.com/arcn-labs/Hive_Launcher"
 license: "LicenseRef-Hive-Source-Available"
 
 contents:

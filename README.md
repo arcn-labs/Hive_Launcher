@@ -18,7 +18,7 @@ A fast, modern Minecraft launcher crafted with **Rust** and **Qt 6 (`cxx-qt`)**.
 - C++17 compiler & `pkg-config`
 
 ```bash
-git clone https://github.com/itsARCn/Hive_Launcher.git
+git clone https://github.com/arcn-labs/Hive_Launcher.git
 cd Hive_Launcher
 cargo build --release
 ./target/release/hive

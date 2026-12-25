@@ -15,7 +15,7 @@
 AppName=Hive Launcher
 AppVersion={#AppVersion}
 AppPublisher=ARC
-AppPublisherURL=https://github.com/itsARCn/Hive_Launcher
+AppPublisherURL=https://github.com/arcn-labs/Hive_Launcher
 DefaultDirName={autopf}\Hive
 DefaultGroupName=Hive Launcher
 OutputDir=..\..\

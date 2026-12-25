@@ -511,7 +511,7 @@ NativeWindow {
                 font.pixelSize: 13
                 font.underline: true
                 color: window.honey
-                text: "github.com/itsARCn/Hive_Launcher/releases/latest"
+                text: "github.com/arcn-labs/Hive_Launcher/releases/latest"
                 Accessible.role: Accessible.Link
                 Accessible.name: qsTr("Open the download page")
                 Accessible.onPressAction: Setup.openAndroidPage()
@@ -607,7 +607,7 @@ NativeWindow {
                             anchors.fill: parent
                             anchors.margins: -6
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher/blob/main/README.md")
+                            onClicked: Qt.openUrlExternally("https://github.com/arcn-labs/Hive_Launcher/blob/main/README.md")
                         }
                     }
                 }

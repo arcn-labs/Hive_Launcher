@@ -4,7 +4,7 @@
 **Document Version**: 1.0.0  
 **Status**: Approved & Active  
 **Author**: ARC & Antigravity  
-**Repository**: [itsARCn/Hive_Launcher](https://github.com/itsARCn/Hive_Launcher_Launcher)  
+**Repository**: [arcn-labs/Hive_Launcher](https://github.com/arcn-labs/Hive_Launcher)  
 
 ---
 

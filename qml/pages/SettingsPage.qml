@@ -1127,7 +1127,7 @@ Item {
                                 size: "sm"
                                 iconPath: Icons.globe
                                 text: qsTr("GitHub Repository")
-                                onClicked: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher")
+                                onClicked: Qt.openUrlExternally("https://github.com/arcn-labs/Hive_Launcher")
                             }
                         }
                     }

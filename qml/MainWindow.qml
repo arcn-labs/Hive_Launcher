@@ -1685,8 +1685,8 @@ NativeWindow {
 
     StarPrompt {
         eligible: false
-        onStarred: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher")
-        onSupported: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher")
+        onStarred: Qt.openUrlExternally("https://github.com/arcn-labs/Hive_Launcher")
+        onSupported: Qt.openUrlExternally("https://github.com/arcn-labs/Hive_Launcher")
     }
 
     // ---- First run ----
