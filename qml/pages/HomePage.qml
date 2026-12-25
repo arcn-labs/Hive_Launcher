@@ -497,14 +497,17 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                enabled: !page.launching && !!currentInstance
+                                enabled: !!currentInstance
                                 onClicked: {
                                     if (currentInstance && currentInstance.id) {
-                                        if (AppController.runningInstanceId === currentInstance.id) {
+                                        if (AppController.runningInstanceId === currentInstance.id || page.launching) {
                                             AppController.stopInstance(currentInstance.id)
                                         } else {
                                             AppController.selectInstance(currentInstance.id)
                                             AppController.launchInstance(currentInstance.id)
+                                            if (typeof window !== "undefined" && typeof window.openInstanceLogs === "function") {
+                                                window.openInstanceLogs(currentInstance.id)
+                                            }
                                         }
                                     }
                                 }
@@ -522,7 +525,7 @@ Item {
                                     width: 16; height: 16
                                     path: parent.thisRunning
                                         ? (playMouse.containsMouse ? Icons.close : Icons.check)
-                                        : (page.launching ? Icons.refresh : Icons.play)
+                                        : (page.launching ? Icons.close : Icons.play)
                                     color: Theme.primaryContent
                                 }
 
@@ -533,7 +536,7 @@ Item {
                                     font.bold: true
                                     text: parent.thisRunning
                                         ? (playMouse.containsMouse ? qsTr("Stop") : qsTr("Playing"))
-                                        : (page.launching ? qsTr("Launching…") : qsTr("Play Now"))
+                                        : (page.launching ? qsTr("Kill") : qsTr("Play Now"))
                                     color: Theme.primaryContent
                                 }
                             }
@@ -1275,6 +1278,9 @@ Item {
                                         if (currentInstance && currentInstance.id) {
                                             AppController.selectInstance(currentInstance.id)
                                             AppController.launchInstance(currentInstance.id)
+                                            if (typeof window !== "undefined" && typeof window.openInstanceLogs === "function") {
+                                                window.openInstanceLogs(currentInstance.id)
+                                            }
                                         }
                                     }
                                 }
@@ -1315,6 +1321,9 @@ Item {
         onPlayRequested: function(id) {
             AppController.selectInstance(id)
             AppController.launchInstance(id)
+            if (typeof window !== "undefined" && typeof window.openInstanceLogs === "function") {
+                window.openInstanceLogs(id)
+            }
         }
         onOpenFolderRequested: function(id) {
             AppController.openInstanceFolder(id)

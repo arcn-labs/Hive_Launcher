@@ -202,6 +202,63 @@ pub fn render_generated_icon(
     Ok(out.into_inner())
 }
 
+/// Returns embedded PNG bytes for built-in instance icon symbols so icons work in
+/// installed RPM, DEB, AppImage, Flatpak, and Windows builds regardless of cwd.
+fn embedded_symbol_bytes(symbol_id: &str) -> Option<&'static [u8]> {
+    Some(match symbol_id {
+        "backpack" => include_bytes!("../../assets/instance-icons/backpack.png"),
+        "beacon" => include_bytes!("../../assets/instance-icons/beacon.png"),
+        "blue-shark" => include_bytes!("../../assets/instance-icons/blue-shark.png"),
+        "bookshelf" => include_bytes!("../../assets/instance-icons/bookshelf.png"),
+        "brown-bear" => include_bytes!("../../assets/instance-icons/brown-bear.png"),
+        "cake" => include_bytes!("../../assets/instance-icons/cake.png"),
+        "campfire" => include_bytes!("../../assets/instance-icons/campfire.png"),
+        "chest" => include_bytes!("../../assets/instance-icons/chest.png"),
+        "cogwheel" => include_bytes!("../../assets/instance-icons/cogwheel.png"),
+        "command-block" => include_bytes!("../../assets/instance-icons/command-block.png"),
+        "cooking-pot" => include_bytes!("../../assets/instance-icons/cooking-pot.png"),
+        "couch" => include_bytes!("../../assets/instance-icons/couch.png"),
+        "crafting-table" => include_bytes!("../../assets/instance-icons/crafting-table.png"),
+        "creeper" => include_bytes!("../../assets/instance-icons/creeper.png"),
+        "enchanting-table" => include_bytes!("../../assets/instance-icons/enchanting-table.png"),
+        "ender-chest" => include_bytes!("../../assets/instance-icons/ender-chest.png"),
+        "ender-dragon" => include_bytes!("../../assets/instance-icons/ender-dragon.png"),
+        "engine" => include_bytes!("../../assets/instance-icons/engine.png"),
+        "fabric" => include_bytes!("../../assets/instance-icons/fabric.png"),
+        "forge" => include_bytes!("../../assets/instance-icons/forge.png"),
+        "furnace" => include_bytes!("../../assets/instance-icons/furnace.png"),
+        "gizmo" => include_bytes!("../../assets/instance-icons/gizmo.png"),
+        "globe" => include_bytes!("../../assets/instance-icons/globe.png"),
+        "grass-block" => include_bytes!("../../assets/instance-icons/grass-block.png"),
+        "lantern" => include_bytes!("../../assets/instance-icons/lantern.png"),
+        "moobloom" => include_bytes!("../../assets/instance-icons/moobloom.png"),
+        "mr-pack" => include_bytes!("../../assets/instance-icons/mr-pack.png"),
+        "neoforge" => include_bytes!("../../assets/instance-icons/neoforge.png"),
+        "orb" => include_bytes!("../../assets/instance-icons/orb.png"),
+        "oxygen-distributor" => include_bytes!("../../assets/instance-icons/oxygen-distributor.png"),
+        "pancakes" => include_bytes!("../../assets/instance-icons/pancakes.png"),
+        "pickaxe" => include_bytes!("../../assets/instance-icons/pickaxe.png"),
+        "poke-ball" => include_bytes!("../../assets/instance-icons/poke-ball.png"),
+        "quilt" => include_bytes!("../../assets/instance-icons/quilt.png"),
+        "redstone-block" => include_bytes!("../../assets/instance-icons/redstone-block.png"),
+        "sculk-sensor" => include_bytes!("../../assets/instance-icons/sculk-sensor.png"),
+        "skeleton" => include_bytes!("../../assets/instance-icons/skeleton.png"),
+        "skillet" => include_bytes!("../../assets/instance-icons/skillet.png"),
+        "slime-block" => include_bytes!("../../assets/instance-icons/slime-block.png"),
+        "space-helmet" => include_bytes!("../../assets/instance-icons/space-helmet.png"),
+        "sticky-piston" => include_bytes!("../../assets/instance-icons/sticky-piston.png"),
+        "sword" => include_bytes!("../../assets/instance-icons/sword.png"),
+        "terminal" => include_bytes!("../../assets/instance-icons/terminal.png"),
+        "tiny-potato" => include_bytes!("../../assets/instance-icons/tiny-potato.png"),
+        "tire" => include_bytes!("../../assets/instance-icons/tire.png"),
+        "tnt" => include_bytes!("../../assets/instance-icons/tnt.png"),
+        "wrench" => include_bytes!("../../assets/instance-icons/wrench.png"),
+        "wrench-rinth" => include_bytes!("../../assets/instance-icons/wrench-rinth.png"),
+        "zombie" => include_bytes!("../../assets/instance-icons/zombie.png"),
+        _ => return None,
+    })
+}
+
 /// Locates and reads the raw PNG bytes for a symbol by its ID.
 pub fn load_symbol_bytes(symbol_id: &str) -> Option<Vec<u8>> {
     let clean = symbol_id.trim();
@@ -225,7 +282,44 @@ pub fn load_symbol_bytes(symbol_id: &str) -> Option<Vec<u8>> {
         }
     }
 
-    None
+    // 3. Fallback to compile-time embedded symbol PNGs (works in all packaged builds)
+    embedded_symbol_bytes(clean).map(|b| b.to_vec())
+}
+
+/// Returns true if an existing rendered icon.png contains only the solid/gradient background
+/// (e.g. from older packaged builds where symbol PNGs could not be loaded from disk).
+pub fn icon_matches_blank_background(png_bytes: &[u8], config: &IconConfig) -> bool {
+    let Ok(existing) = image::load_from_memory(png_bytes) else {
+        return false;
+    };
+    let Ok(blank_bytes) = render_generated_icon(config, &[]) else {
+        return false;
+    };
+    let Ok(blank) = image::load_from_memory(&blank_bytes) else {
+        return false;
+    };
+    let e = existing.to_rgba8();
+    let b = blank.to_rgba8();
+    if e.dimensions() != b.dimensions() {
+        return false;
+    }
+    let (w, h) = e.dimensions();
+    // Sample grid across the middle area where every symbol draws opaque pixels
+    for gy in 1..=5 {
+        for gx in 1..=5 {
+            let px = (w * gx) / 6;
+            let py = (h * gy) / 6;
+            let pe = e.get_pixel(px, py);
+            let pb = b.get_pixel(px, py);
+            if pe.0[0].abs_diff(pb.0[0]) > 2
+                || pe.0[1].abs_diff(pb.0[1]) > 2
+                || pe.0[2].abs_diff(pb.0[2]) > 2
+            {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Returns a randomly generated icon configuration tailored for a loader if provided.

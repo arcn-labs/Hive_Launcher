@@ -65,6 +65,23 @@ impl InstanceService {
             {
                 data.game_dir = Some(path.to_string_lossy().to_string());
                 let icon_file = path.join("icon.png");
+                if let Some(ref cfg) = data.icon_config {
+                    let should_heal = if !icon_file.exists() {
+                        true
+                    } else if let Ok(existing_bytes) = tokio::fs::read(&icon_file).await {
+                        super::icon::icon_matches_blank_background(&existing_bytes, cfg)
+                    } else {
+                        false
+                    };
+                    if should_heal {
+                        if let Some(sym_bytes) = load_symbol_bytes(&cfg.symbol)
+                            && let Ok(rebuilt) = render_generated_icon(cfg, &sym_bytes)
+                        {
+                            let _ = tokio::fs::write(&icon_file, rebuilt).await;
+                            data.icon_rev = data.icon_rev.saturating_add(1);
+                        }
+                    }
+                }
                 if icon_file.exists() {
                     data.icon_path = Some(icon_file.to_string_lossy().to_string());
                 }

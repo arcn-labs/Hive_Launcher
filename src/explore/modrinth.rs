@@ -360,7 +360,24 @@ pub async fn get_project_versions(
     Ok(versions)
 }
 
-/// Resolves required and optional dependencies for a chosen version
+/// Fetch normalized project type ("mod", "modpack", "resourcepack", "shader", "datapack")
+pub async fn get_project_content_type(project_id: &str) -> Result<String> {
+    let client = get_client();
+    let url = format!("{MODRINTH_API}/project/{project_id}");
+    let val = client
+        .get(&url)
+        .send()
+        .await?
+        .json::<serde_json::Value>()
+        .await?;
+    let pt = val
+        .get("project_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("mod");
+    Ok(pt.to_string())
+}
+
+/// Resolves required dependencies only for a chosen version
 pub async fn resolve_dependencies(
     version_id: &str,
     mc_version: Option<&str>,
@@ -378,11 +395,11 @@ pub async fn resolve_dependencies(
     let mut resolved = Vec::new();
 
     for dep in v_res.dependencies {
-        if dep.dependency_type != "required" && dep.dependency_type != "optional" {
+        if dep.dependency_type != "required" {
             continue;
         }
 
-        let is_required = dep.dependency_type == "required";
+        let is_required = true;
 
         if let Some(dep_proj_id) = dep.project_id {
             // Fetch compatible versions AND parent project metadata in parallel (title + icon)

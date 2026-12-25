@@ -258,9 +258,23 @@ pub async fn get_best_version(
     loader: Option<&str>,
     content_type: &str,
 ) -> Result<Option<VersionFileItem>> {
+    let norm_ct = normalize_content_type(content_type);
+    // For mods/modpacks use requested mod loader; for Modrinth datapacks request the "datapack"
+    // loader so we get the .zip datapack instead of a Fabric/Forge .jar; skip loader for shaders/resourcepacks.
+    let eff_loader = if matches!(norm_ct, "mod" | "modpack") {
+        loader
+    } else if norm_ct == "datapack" && source.eq_ignore_ascii_case("modrinth") {
+        Some("datapack")
+    } else {
+        None
+    };
+
     match source.to_lowercase().as_str() {
         "curseforge" => {
-            let files = curseforge::get_project_versions(project_id, mc_version, loader).await?;
+            let mut files = curseforge::get_project_versions(project_id, mc_version, eff_loader).await?;
+            if files.is_empty() && !matches!(norm_ct, "mod" | "modpack") {
+                files = curseforge::get_project_versions(project_id, None, None).await?;
+            }
             if let Some(best) = files.first() {
                 Ok(Some(VersionFileItem {
                     id: best.id.to_string(),
@@ -272,7 +286,7 @@ pub async fn get_best_version(
                     filename: best.file_name.clone(),
                     download_url: best.download_url.clone().unwrap_or_default(),
                     size_bytes: best.file_length,
-                    content_type: content_type.to_string(),
+                    content_type: norm_ct.to_string(),
                     source: "curseforge".to_string(),
                     is_dependency: false,
                     required: true,
@@ -283,7 +297,16 @@ pub async fn get_best_version(
             }
         }
         _ => {
-            let versions = modrinth::get_project_versions(project_id, mc_version, loader).await?;
+            let mut versions = modrinth::get_project_versions(project_id, mc_version, eff_loader).await?;
+            if versions.is_empty() && norm_ct == "datapack" {
+                // Retry datapack without mc_version first, then without loader if still empty
+                versions = modrinth::get_project_versions(project_id, None, Some("datapack")).await?;
+                if versions.is_empty() {
+                    versions = modrinth::get_project_versions(project_id, mc_version, None).await?;
+                }
+            } else if versions.is_empty() && !matches!(norm_ct, "mod" | "modpack") {
+                versions = modrinth::get_project_versions(project_id, None, None).await?;
+            }
             if let Some(best) = versions.first() {
                 let file = best
                     .files
@@ -302,7 +325,7 @@ pub async fn get_best_version(
                         filename: f.filename.clone(),
                         download_url: f.url.clone(),
                         size_bytes: f.size,
-                        content_type: content_type.to_string(),
+                        content_type: norm_ct.to_string(),
                         source: "modrinth".to_string(),
                         is_dependency: false,
                         required: true,
@@ -318,18 +341,49 @@ pub async fn get_best_version(
     }
 }
 
-/// Resolves dependencies for a project / version
+/// Detect a project's normalized content type from its API metadata.
+async fn detect_project_content_type(source: &str, project_id: &str) -> String {
+    match source.to_lowercase().as_str() {
+        "curseforge" => {
+            if let Ok(ct) = curseforge::get_project_content_type(project_id).await {
+                return normalize_content_type(&ct).to_string();
+            }
+        }
+        _ => {
+            if let Ok(ct) = modrinth::get_project_content_type(project_id).await {
+                return normalize_content_type(&ct).to_string();
+            }
+        }
+    }
+    "mod".to_string()
+}
+
+/// Resolves required dependencies for a project / version (never downloads optional ones)
 pub async fn resolve_dependencies(
     source: &str,
     project_id: &str,
     version_id: &str,
     mc_version: Option<&str>,
     loader: Option<&str>,
+    content_type_hint: Option<&str>,
 ) -> Result<Vec<VersionFileItem>> {
     let mut resolved = Vec::new();
+    // Respect explicit content type hint (crucial for Modrinth datapacks whose project_type is "mod")
+    let detected_ct = match content_type_hint.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(hint) => normalize_content_type(hint).to_string(),
+        None => detect_project_content_type(source, project_id).await,
+    };
+    let eff_loader = if matches!(detected_ct.as_str(), "mod" | "modpack") {
+        loader
+    } else if detected_ct == "datapack" && source.eq_ignore_ascii_case("modrinth") {
+        Some("datapack")
+    } else {
+        None
+    };
 
-    // 1. Get primary file item
-    let primary_opt = get_best_version(source, project_id, mc_version, loader, "mod").await?;
+    // 1. Get primary file item using the actual detected content type
+    let primary_opt =
+        get_best_version(source, project_id, mc_version, eff_loader, &detected_ct).await?;
     let actual_ver_id = if !version_id.is_empty() {
         version_id.to_string()
     } else if let Some(ref p) = primary_opt {
@@ -344,14 +398,13 @@ pub async fn resolve_dependencies(
         resolved.push(p);
     }
 
-    if !actual_ver_id.is_empty() {
+    if !actual_ver_id.is_empty() && matches!(detected_ct.as_str(), "mod" | "modpack") {
         let deps_res = match source.to_lowercase().as_str() {
             "curseforge" => {
-                curseforge::resolve_dependencies(project_id, &actual_ver_id, mc_version, loader).await
+                curseforge::resolve_dependencies(project_id, &actual_ver_id, mc_version, eff_loader)
+                    .await
             }
-            _ => {
-                modrinth::resolve_dependencies(&actual_ver_id, mc_version, loader).await
-            }
+            _ => modrinth::resolve_dependencies(&actual_ver_id, mc_version, eff_loader).await,
         };
         if let Ok(mut deps) = deps_res {
             for d in &mut deps {

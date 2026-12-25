@@ -74,7 +74,7 @@ jobs:
           host: ${{ matrix.qt_host }}
           target: 'desktop'
           arch: ${{ matrix.qt_arch }}
-          modules: 'qtquick3d qtshadertools'
+          modules: 'qtquick3d qtshadertools qtimageformats'
           cache: true
 
       - name: Build release binary
@@ -102,16 +102,32 @@ jobs:
       - name: Package AppImage
         continue-on-error: true
         run: |
-          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
+          QT_DIR="${Qt6_ROOT_DIR:-$QT_ROOT_DIR}"
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps AppDir/usr/plugins AppDir/usr/lib
           cp target/release/hive AppDir/usr/bin/hive
           cp packaging/hive.desktop AppDir/usr/share/applications/hive.desktop
           cp assets/brand/hive-logo-256.png AppDir/usr/share/icons/hicolor/256x256/apps/hive.png
+          # Explicitly bundle Qt image format (webp/jpeg/svg/gif/ico) and TLS/HTTPS plugins
+          for pdir in imageformats iconengines tls networkinformation; do
+            if [ -d "$QT_DIR/plugins/$pdir" ]; then
+              cp -r "$QT_DIR/plugins/$pdir" "AppDir/usr/plugins/"
+            fi
+          done
+          # Copy OpenSSL runtime libraries so Qt TLS backend loads HTTPS images inside AppImage
+          for libname in libssl.so.3 libcrypto.so.3 libwebp.so.7 libwebpdemux.so.2 libwebpmux.so.3; do
+            LIB_PATH=$(ldconfig -p | grep -m1 " $libname " | awk '{print $NF}')
+            if [ -n "$LIB_PATH" ] && [ -f "$LIB_PATH" ]; then
+              cp -L "$LIB_PATH" AppDir/usr/lib/ || true
+            fi
+          done
+          printf '[Paths]\nPlugins = ../plugins\nImports = ../qml\nQml2Imports = ../qml\n' > AppDir/usr/bin/qt.conf
           curl -fsSL -o linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.ld_arch }}.AppImage"
           curl -fsSL -o linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${{ matrix.ld_arch }}.AppImage"
           chmod +x linuxdeploy linuxdeploy-plugin-qt
           export APPIMAGE_EXTRACT_AND_RUN=1
           export QML_SOURCES_PATHS="$PWD/qml"
-          export QMAKE="${Qt6_ROOT_DIR:-$QT_ROOT_DIR}/bin/qmake"
+          export QMAKE="$QT_DIR/bin/qmake"
+          export EXTRA_QT_PLUGINS="imageformats;iconengines;tls;networkinformation;svg"
           ./linuxdeploy --appdir AppDir --plugin qt --desktop-file packaging/hive.desktop --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/hive.png --output appimage
           mv Hive*.AppImage "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.AppImage" || true
 
@@ -160,7 +176,7 @@ jobs:
           host: ${{ matrix.qt_host }}
           target: 'desktop'
           arch: ${{ matrix.qt_arch }}
-          modules: 'qtquick3d qtshadertools'
+          modules: 'qtquick3d qtshadertools qtimageformats'
           cache: true
 
       - name: Build release binary

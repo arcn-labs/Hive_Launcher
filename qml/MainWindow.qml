@@ -23,6 +23,8 @@ NativeWindow {
     property string pendingSettingsSection: ""
     property bool pendingCreateInstance: false
     property string pendingExploreInstanceId: ""
+    property string pendingOpenInstanceId: ""
+    property int pendingOpenInstanceTab: 0
 
     function openCreateInstance() {
         window.page = "instances"
@@ -30,6 +32,17 @@ NativeWindow {
             pageLoader.item.openCreateModal()
         } else {
             window.pendingCreateInstance = true
+        }
+    }
+
+    function openInstanceLogs(instanceId) {
+        if (!instanceId || instanceId.length === 0) return
+        window.pendingOpenInstanceId = instanceId
+        window.pendingOpenInstanceTab = 4
+        window.page = "instances"
+        if (instancesPageLoader.item && typeof instancesPageLoader.item.openInstanceDetail === "function") {
+            instancesPageLoader.item.openInstanceDetail(instanceId, 4)
+            window.pendingOpenInstanceId = ""
         }
     }
 
@@ -1616,6 +1629,10 @@ NativeWindow {
                     onLoaded: {
                         if ("active" in item) item.active = Qt.binding(() => instancesPageLoader.visible)
                         pageLoader.wirePage(item)
+                        if (window.pendingOpenInstanceId.length > 0 && typeof item.openInstanceDetail === "function") {
+                            item.openInstanceDetail(window.pendingOpenInstanceId, window.pendingOpenInstanceTab)
+                            window.pendingOpenInstanceId = ""
+                        }
                     }
                 }
 

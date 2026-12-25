@@ -383,6 +383,31 @@ pub async fn get_project_versions(
     Ok(cf_paged.data)
 }
 
+/// Fetch normalized content type from a CurseForge mod's classId
+pub async fn get_project_content_type(mod_id: &str) -> Result<String> {
+    let client = get_client();
+    let url = format!("{CURSEFORGE_API_URL}/mods/{mod_id}");
+    let val = client
+        .get(&url)
+        .send()
+        .await?
+        .json::<serde_json::Value>()
+        .await?;
+    let class_id = val
+        .get("data")
+        .and_then(|d| d.get("classId"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(6);
+    let ct = match class_id {
+        4471 => "modpack",
+        12 => "resourcepack",
+        6552 => "shader",
+        6945 => "datapack",
+        _ => "mod",
+    };
+    Ok(ct.to_string())
+}
+
 /// Resolves dependencies for a CurseForge file
 pub async fn resolve_dependencies(
     mod_id: &str,
@@ -404,8 +429,8 @@ pub async fn resolve_dependencies(
 
     for d in deps {
         let rel_type = d.get("relationType").and_then(|v| v.as_u64()).unwrap_or(0);
-        if rel_type != 3 && rel_type != 2 {
-            continue; // 3 = Required, 2 = Optional
+        if rel_type != 3 {
+            continue; // Only install required dependencies (3 = Required)
         }
         let dep_mod_id = match d.get("modId").and_then(|v| v.as_u64()) {
             Some(id) => id.to_string(),

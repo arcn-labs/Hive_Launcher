@@ -1,8 +1,8 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "2.0.0"
 #endif
 #ifndef AppTag
-  #define AppTag "v1.0"
+  #define AppTag "v2.0"
 #endif
 #ifndef AppArch
   #define AppArch "amd64"

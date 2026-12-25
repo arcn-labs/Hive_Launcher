@@ -19,6 +19,8 @@ Item {
     property string rawContent: ""
     property string searchQuery: ""
     property bool autoFollow: true
+    property bool _programmaticScroll: false
+    property real _lastContentY: 0
     property bool isUploading: false
     property string mclogsUrl: ""
     property int fontSize: 12
@@ -135,7 +137,10 @@ Item {
 
     function scrollToBottom() {
         if (logFlickable && logFlickable.contentHeight > logFlickable.height) {
+            _programmaticScroll = true
             logFlickable.contentY = logFlickable.contentHeight - logFlickable.height
+            _lastContentY = logFlickable.contentY
+            _programmaticScroll = false
         }
     }
 
@@ -608,6 +613,12 @@ Item {
                 onMovementStarted: {
                     if (contentY + height < contentHeight - 8) terminal.autoFollow = false
                 }
+                onContentYChanged: {
+                    if (!terminal._programmaticScroll && contentY < terminal._lastContentY - 1) {
+                        terminal.autoFollow = false
+                    }
+                    terminal._lastContentY = contentY
+                }
 
                 ScrollBar.vertical: ScrollBar {
                     id: logVScroll
@@ -619,6 +630,11 @@ Item {
                     width: 6
                     policy: ScrollBar.AsNeeded
                     minimumSize: height > 36 ? (36 / height) : 0.08
+                    onPositionChanged: {
+                        if (logVScroll.pressed && logFlickable.contentY + logFlickable.height < logFlickable.contentHeight - 12) {
+                            terminal.autoFollow = false
+                        }
+                    }
                     contentItem: Rectangle {
                         implicitWidth: 6
                         implicitHeight: 36

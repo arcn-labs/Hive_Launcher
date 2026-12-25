@@ -14,14 +14,29 @@ fn instances_root() -> PathBuf {
         .join("instances")
 }
 
-pub fn get_target_dir(instance_id: &str, content_type: &str) -> PathBuf {
-    let mc_dir = instances_root().join(instance_id).join("minecraft");
-    match content_type.to_lowercase().as_str() {
-        "shader" | "shaders" => mc_dir.join("shaderpacks"),
+async fn resolve_instances_root() -> PathBuf {
+    crate::instance::global_instance_service()
+        .get_instances_dir()
+        .await
+}
+
+fn target_dir_from_root(root: &Path, instance_id: &str, content_type: &str) -> PathBuf {
+    let mc_dir = root.join(instance_id).join("minecraft");
+    match content_type.trim().to_lowercase().as_str() {
+        "shader" | "shaders" | "shaderpack" | "shaderpacks" => mc_dir.join("shaderpacks"),
         "resourcepack" | "resourcepacks" => mc_dir.join("resourcepacks"),
         "datapack" | "datapacks" => mc_dir.join("datapacks"),
         _ => mc_dir.join("mods"),
     }
+}
+
+pub fn get_target_dir(instance_id: &str, content_type: &str) -> PathBuf {
+    target_dir_from_root(&instances_root(), instance_id, content_type)
+}
+
+pub async fn get_target_dir_async(instance_id: &str, content_type: &str) -> PathBuf {
+    let root = resolve_instances_root().await;
+    target_dir_from_root(&root, instance_id, content_type)
 }
 
 /// Checks if a file with the given filename already exists in the target directory
@@ -44,7 +59,9 @@ pub async fn download_file(
         .get(url)
         .send()
         .await
-        .context("failed to send file download request")?;
+        .context("failed to send file download request")?
+        .error_for_status()
+        .context("server returned an error while downloading file")?;
 
     let mut file = tokio::fs::File::create(dest_path).await?;
     let mut total_bytes = 0u64;
@@ -68,27 +85,40 @@ pub async fn install_batch(
         .build()
         .unwrap_or_default();
 
+    let root = resolve_instances_root().await;
     let mut results = Vec::new();
+    let mut failures = Vec::new();
 
     for item in items {
         if item.download_url.is_empty() {
+            failures.push(format!("{}: missing download URL", item.name));
             results.push((item.name.clone(), false));
             continue;
         }
 
-        let target_dir = get_target_dir(instance_id, &item.content_type);
+        let target_dir = target_dir_from_root(&root, instance_id, &item.content_type);
         let dest = target_dir.join(&item.filename);
 
         match download_file(&client, &item.download_url, &dest).await {
             Ok(_) => {
-                tracing::info!("Installed {} into {:?}", item.filename, dest);
+                tracing::info!(
+                    "Installed {} ({}) into {:?}",
+                    item.filename,
+                    item.content_type,
+                    dest
+                );
                 results.push((item.name.clone(), true));
             }
             Err(e) => {
                 tracing::error!("Failed to install {}: {:?}", item.filename, e);
+                failures.push(format!("{}: {}", item.name, e));
                 results.push((item.name.clone(), false));
             }
         }
+    }
+
+    if !failures.is_empty() && results.iter().all(|(_, ok)| !ok) {
+        anyhow::bail!("{}", failures.join("; "));
     }
 
     Ok(results)

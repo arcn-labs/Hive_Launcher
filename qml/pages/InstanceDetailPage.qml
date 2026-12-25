@@ -72,6 +72,15 @@ Item {
         if (screenshotsPanel) screenshotsPanel.reload()
     }
 
+    function openLogs() {
+        detailPage.currentTab = 4
+        if (logTerminal) {
+            logTerminal.selectedLog = "Live Log"
+            logTerminal.autoFollow = true
+            logTerminal.reloadAll()
+        }
+    }
+
     function reloadWorlds() {
         if (!detailPage.instanceId) return
         try {
@@ -347,9 +356,10 @@ Item {
 
                             Rectangle {
                                 width: 7; height: 7; radius: 3.5
-                                color: AppController.isLaunching ? Theme.primary : Theme.outline
+                                readonly property bool thisRunning: !!currentInstance && AppController.runningInstanceId === currentInstance.id
+                                color: thisRunning ? "#22C55E" : (AppController.isLaunching ? Theme.primary : Theme.outline)
                                 SequentialAnimation on opacity {
-                                    running: AppController.isLaunching
+                                    running: AppController.isLaunching || (!!currentInstance && AppController.runningInstanceId === currentInstance.id)
                                     loops: Animation.Infinite
                                     NumberAnimation { to: 0.3; duration: 600 }
                                     NumberAnimation { to: 1.0; duration: 600 }
@@ -359,8 +369,9 @@ Item {
                             Txt {
                                 role: "caption"
                                 font.bold: true
-                                text: AppController.isLaunching ? qsTr("Launching…") : detailPage.playtimeText
-                                color: AppController.isLaunching ? Theme.primary : Theme.surfaceContentVariant
+                                readonly property bool thisRunning: !!currentInstance && AppController.runningInstanceId === currentInstance.id
+                                text: thisRunning ? qsTr("Running") : (AppController.isLaunching ? qsTr("Launching…") : detailPage.playtimeText)
+                                color: thisRunning ? "#22C55E" : (AppController.isLaunching ? Theme.primary : Theme.surfaceContentVariant)
                             }
                         }
                     }
@@ -376,21 +387,22 @@ Item {
                     Button {
                         id: instPlayBtn
                         readonly property bool thisRunning: !!currentInstance && AppController.runningInstanceId === currentInstance.id
+                        readonly property bool isStarting: AppController.isLaunching
                         variant: "fill"
                         iconPath: thisRunning
                             ? (hovered ? Icons.close : Icons.check)
-                            : (AppController.isLaunching ? "" : Icons.play)
+                            : (isStarting ? Icons.close : Icons.play)
                         text: thisRunning
                             ? (hovered ? qsTr("Stop") : qsTr("Playing"))
-                            : (AppController.isLaunching ? qsTr("Launching…") : qsTr("Play"))
-                        enabled: thisRunning || !AppController.isLaunching
+                            : (isStarting ? qsTr("Kill") : qsTr("Play"))
+                        enabled: true
                         onClicked: {
                             if (currentInstance) {
-                                if (thisRunning) {
+                                if (thisRunning || isStarting) {
                                     AppController.stopInstance(currentInstance.id)
                                 } else {
                                     AppController.launchInstance(currentInstance.id)
-                                    logTerminal.reloadAll()
+                                    detailPage.openLogs()
                                 }
                             }
                         }

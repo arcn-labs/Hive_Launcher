@@ -16,6 +16,7 @@ FocusScope {
 
     readonly property bool small: size === "sm"
     readonly property bool interactive: enabled && !busy
+    readonly property alias hovered: mouse.containsMouse
     readonly property color background: {
         if (Theme.fluent) {
             if (variant === "fill")

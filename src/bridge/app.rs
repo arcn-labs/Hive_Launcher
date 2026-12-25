@@ -454,6 +454,7 @@ pub mod qobject {
             version_id: &QString,
             mc_version: &QString,
             loader: &QString,
+            content_type: &QString,
         );
 
         #[qinvokable]
@@ -999,6 +1000,14 @@ fn running_pids() -> &'static std::sync::Mutex<std::collections::HashMap<String,
     MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+fn launch_tasks(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>> {
+    static MAP: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, tokio::task::AbortHandle>>,
+    > = std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 impl qobject::AppController {
     pub fn clear_highlight(mut self: Pin<&mut Self>) {
         self.as_mut().set_highlight_target(QString::from(""));
@@ -1436,7 +1445,12 @@ impl qobject::AppController {
 
         let qt_thread = self.qt_thread();
         let inst_name = inst.name.clone();
-        runtime.spawn(async move {
+        let task_id = id_str.clone();
+        // Cancel any previous in-flight launch task for the same instance
+        if let Some(prev) = launch_tasks().lock().unwrap().remove(&id_str) {
+            prev.abort();
+        }
+        let join_handle = runtime.spawn(async move {
             let qt_prog = qt_thread.clone();
             let on_progress = std::sync::Arc::new(move |prog: f32, status: String| {
                 let _ = qt_prog.queue(move |mut app| {
@@ -1446,6 +1460,7 @@ impl qobject::AppController {
             });
             match crate::instance::launch::launch_instance_process(&inst, &account, &instance_svc, on_progress).await {
                 Ok(mut child) => {
+                    launch_tasks().lock().unwrap().remove(&id_str);
                     if let Some(pid) = child.id() {
                         running_pids().lock().unwrap().insert(id_str.clone(), pid);
                     }
@@ -1497,6 +1512,7 @@ impl qobject::AppController {
                 }
                 Err(err) => {
                     let err_msg = format!("Launch failed: {err}");
+                    launch_tasks().lock().unwrap().remove(&id_str);
                     let ts = chrono::Local::now().format("%H:%M:%S");
                     instance_svc
                         .append_live_log(&id_str, format!("[{ts}] [Hive/ERROR]: {err_msg}"))
@@ -1511,11 +1527,27 @@ impl qobject::AppController {
                 }
             }
         });
+        launch_tasks()
+            .lock()
+            .unwrap()
+            .insert(task_id, join_handle.abort_handle());
         true
     }
 
     pub fn stop_instance(mut self: Pin<&mut Self>, id: &QString) {
         let id_str = id.to_string();
+        let aborted_launch = if let Some(handle) = launch_tasks().lock().unwrap().remove(&id_str) {
+            handle.abort();
+            true
+        } else {
+            // Also allow killing the active launching task if an empty id is passed
+            let mut tasks = launch_tasks().lock().unwrap();
+            let had_any = !tasks.is_empty();
+            for (_, handle) in tasks.drain() {
+                handle.abort();
+            }
+            had_any
+        };
         let pid_opt = running_pids().lock().unwrap().remove(&id_str);
         if let Some(pid) = pid_opt {
             #[cfg(windows)]
@@ -1530,6 +1562,21 @@ impl qobject::AppController {
                     .args(["-TERM", &pid.to_string()])
                     .spawn();
             }
+        }
+        if aborted_launch {
+            let instance_svc = crate::instance::global_instance_service().clone();
+            let log_id = id_str.clone();
+            let runtime = crate::auth::runtime();
+            let ts = chrono::Local::now().format("%H:%M:%S");
+            runtime.spawn(async move {
+                instance_svc
+                    .append_live_log(&log_id, format!("[{ts}] [Hive/WARN]: Launch cancelled by user."))
+                    .await;
+            });
+            self.as_mut().set_is_launching(false);
+            self.as_mut().set_launch_status(QString::from("Launch cancelled"));
+            self.as_mut().set_launch_progress(0.0);
+            crate::discord::set_idle();
         }
         if self.running_instance_id.to_string() == id_str {
             self.as_mut().set_running_instance_id(QString::from(""));
@@ -2889,12 +2936,14 @@ impl qobject::AppController {
         version_id: &QString,
         mc_version: &QString,
         loader: &QString,
+        content_type: &QString,
     ) {
         let s_source = source.to_string();
         let s_proj = project_id.to_string();
         let s_ver = version_id.to_string();
         let s_mc = mc_version.to_string();
         let s_loader = loader.to_string();
+        let s_ct = content_type.to_string();
         let runtime = crate::auth::runtime();
         let qt_thread = self.qt_thread();
 
@@ -2906,6 +2955,7 @@ impl qobject::AppController {
                     &s_ver,
                     if s_mc.is_empty() { None } else { Some(&s_mc) },
                     if s_loader.is_empty() { None } else { Some(&s_loader) },
+                    if s_ct.is_empty() { None } else { Some(&s_ct) },
                 )
                 .await
                 .map_err(|e| format!("Resolve dependencies error: {}", e))?;

@@ -554,7 +554,7 @@ Item {
                 Txt {
                     role: "bodySmall"
                     muted: true
-                    text: qsTr("Discover mods, shaders, resource packs, and modpacks")
+                    text: qsTr("Discover mods, shaders, resource packs, data packs, and modpacks")
                 }
             }
 
@@ -3766,9 +3766,10 @@ Item {
                     project_icon: p.iconUrl,
                     name: p.title,
                     version_number: "Latest",
-                    filename: p.slug + ".jar",
+                    filename: p.slug + (p.contentType === "mod" ? ".jar" : ".zip"),
                     download_url: "",
                     size_bytes: 0,
+                    contentType: p.contentType,
                     content_type: p.contentType,
                     source: p.source,
                     is_dependency: false,
@@ -3779,10 +3780,11 @@ Item {
             }
             reviewModal.resolvedFiles = initialList
 
-            // Query bridge for each selected project
+            // Query bridge for each selected project (pass explicit contentType so Modrinth datapacks stay datapacks)
             for (var j = 0; j < page.selectedProjects.length; j++) {
                 var it = page.selectedProjects[j]
-                AppController.resolveContentDependencies(it.source, it.id, "", mcVer, loader)
+                var effLdr = page.supportsModLoader(it.contentType) ? loader : ""
+                AppController.resolveContentDependencies(it.source, it.id, "", mcVer, effLdr, it.contentType || page.contentType)
             }
         }
 
@@ -3812,13 +3814,19 @@ Item {
                                 }
                             }
                             if (!exists) {
+                                var isDep = d.isDependency !== undefined ? d.isDependency : (d.is_dependency || false)
+                                var isReq = d.required !== undefined ? d.required : true
+                                if (isDep && !isReq) {
+                                    continue // Only install required dependencies
+                                }
                                 d.enabled = true
                                 d.downloadUrl = d.downloadUrl || d.download_url
                                 d.sizeBytes = d.sizeBytes || d.size_bytes || 0
                                 d.versionNumber = d.versionNumber || d.version_number
                                 d.projectTitle = d.projectTitle || d.project_title || d.name
                                 d.projectIcon = d.projectIcon || d.project_icon
-                                d.isDependency = d.isDependency !== undefined ? d.isDependency : (d.is_dependency || false)
+                                d.contentType = d.contentType || d.content_type || page.contentType
+                                d.isDependency = isDep
                                 current.push(d)
                             }
                         }
@@ -3923,7 +3931,7 @@ Item {
                         Txt {
                             role: "bodySmall"
                             muted: true
-                            text: qsTr("Verify selected mods, shaders, and dependencies")
+                            text: qsTr("Verify selected content and required dependencies")
                         }
                     }
 
@@ -4137,7 +4145,13 @@ Item {
                                     Icon {
                                         anchors.centerIn: parent
                                         width: 14; height: 14
-                                        path: Icons.cube
+                                        path: {
+                                            var ct = (modelData.contentType || modelData.content_type || page.contentType || "mod").toLowerCase()
+                                            if (ct === "shader" || ct === "shaderpack") return Icons.sparkle
+                                            if (ct === "resourcepack") return Icons.brush
+                                            if (ct === "datapack") return Icons.fileCode
+                                            return Icons.cube
+                                        }
                                         color: Theme.surfaceContentVariant
                                         visible: !(modelData.projectIcon || modelData.project_icon) || modalProjectIcon.status !== Image.Ready
                                     }
@@ -4186,9 +4200,17 @@ Item {
                                         id: roleBadgeTxt
                                         anchors.centerIn: parent
                                         role: "caption"
-                                        text: parent.isDep
-                                            ? (modelData.required ? qsTr("Required Dependency") : qsTr("Optional"))
-                                            : qsTr("Selected Mod")
+                                        text: {
+                                            if (parent.isDep) {
+                                                return modelData.required ? qsTr("Required Dependency") : qsTr("Optional")
+                                            }
+                                            var ct = (modelData.contentType || modelData.content_type || page.contentType || "mod").toLowerCase()
+                                            if (ct === "shader" || ct === "shaderpack") return qsTr("Selected Shader")
+                                            if (ct === "resourcepack") return qsTr("Selected Resource Pack")
+                                            if (ct === "datapack") return qsTr("Selected Data Pack")
+                                            if (ct === "modpack") return qsTr("Selected Modpack")
+                                            return qsTr("Selected Mod")
+                                        }
                                         color: parent.isDep
                                             ? (modelData.required ? Theme.warning : Theme.surfaceContentVariant)
                                             : Theme.primary

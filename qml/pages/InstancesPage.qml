@@ -18,6 +18,23 @@ Item {
         createWizardModal.open()
     }
 
+    function openInstanceDetail(id, tabIndex) {
+        page.activeDetailInstanceId = id
+        if (detailPageView) {
+            detailPageView.currentTab = (tabIndex !== undefined ? tabIndex : 0)
+            if (detailPageView.currentTab === 4 && typeof detailPageView.openLogs === "function") {
+                detailPageView.openLogs()
+            }
+        }
+    }
+
+    onActiveChanged: {
+        // Close open instance detail when switching to another sidebar page
+        if (!active && page.activeDetailInstanceId.length > 0) {
+            page.activeDetailInstanceId = ""
+        }
+    }
+
     visible: active
 
     readonly property var rawInstances: {
@@ -454,6 +471,7 @@ Item {
                                         onClicked: function(mouse) {
                                             mouse.accepted = true
                                             AppController.launchInstance(modelData.id)
+                                            page.openInstanceDetail(modelData.id, 4)
                                         }
                                     }
                                 }
@@ -536,6 +554,7 @@ Item {
         parent: page
         onPlayRequested: function(id) {
             AppController.launchInstance(id)
+            page.openInstanceDetail(id, 4)
         }
         onToggleFavoriteRequested: function(id) {
             AppController.toggleInstanceFavorite(id)
