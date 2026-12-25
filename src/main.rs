@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Hive Minecraft Launcher — Main Entrypoint.
 
+// Hide the console window on Windows release builds (debug builds keep console logs).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 pub mod auth;
 mod bridge;
 pub mod discord;
@@ -17,6 +20,14 @@ use cxx_qt_lib::{QQmlApplicationEngine, QString, QUrl};
 const BUNDLED_FONTS: i32 = 4;
 
 fn main() -> ExitCode {
+    // Use Qt Quick Controls "Basic" style on all platforms (especially Windows)
+    // so custom dark rounded backgrounds/indicators render without native style warnings.
+    if std::env::var_os("QT_QUICK_CONTROLS_STYLE").is_none() {
+        unsafe {
+            std::env::set_var("QT_QUICK_CONTROLS_STYLE", "Basic");
+        }
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

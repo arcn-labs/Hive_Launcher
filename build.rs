@@ -225,6 +225,7 @@ fn main() {
         .build();
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_windows_icon();
         println!("cargo:rustc-link-lib=dwmapi");
         println!("cargo:rustc-link-lib=ole32");
         println!("cargo:rustc-link-lib=shell32");
@@ -238,4 +239,90 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp/app_helpers.cpp");
     println!("cargo:rerun-if-changed=cpp/native_window.h");
     println!("cargo:rerun-if-changed=cpp/native_window.cpp");
+}
+
+fn embed_windows_icon() {
+    let ico_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/brand/hive-logo.ico");
+    println!("cargo:rerun-if-changed={}", ico_path.display());
+    if !ico_path.exists() {
+        println!("cargo:warning=assets/brand/hive-logo.ico not found; skipping exe icon");
+        return;
+    }
+
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    let rc_path = out_dir.join("hive_icon.rc");
+    let res_path = out_dir.join("hive_icon.res");
+
+    let ver = env!("CARGO_PKG_VERSION");
+    let parts: Vec<&str> = ver.split('.').collect();
+    let maj = parts.first().copied().unwrap_or("0");
+    let min = parts.get(1).copied().unwrap_or("0");
+    let pat = parts.get(2).copied().unwrap_or("0");
+    let clean_ico = ico_path
+        .display()
+        .to_string()
+        .trim_start_matches(r"\\?\")
+        .replace('\\', "/");
+
+    let rc_content = format!(
+        "1 ICON \"{clean_ico}\"\n\
+1 VERSIONINFO\n\
+FILEVERSION {maj},{min},{pat},0\n\
+PRODUCTVERSION {maj},{min},{pat},0\n\
+FILEFLAGSMASK 0x3fL\n\
+FILEFLAGS 0x0L\n\
+FILEOS 0x40004L\n\
+FILETYPE 0x1L\n\
+FILESUBTYPE 0x0L\n\
+BEGIN\n\
+  BLOCK \"StringFileInfo\"\n\
+  BEGIN\n\
+    BLOCK \"040904b0\"\n\
+    BEGIN\n\
+      VALUE \"CompanyName\", \"arcn-labs\"\n\
+      VALUE \"FileDescription\", \"Hive Launcher\"\n\
+      VALUE \"FileVersion\", \"{ver}\"\n\
+      VALUE \"InternalName\", \"hive\"\n\
+      VALUE \"OriginalFilename\", \"hive.exe\"\n\
+      VALUE \"ProductName\", \"Hive Launcher\"\n\
+      VALUE \"ProductVersion\", \"{ver}\"\n\
+    END\n\
+  END\n\
+  BLOCK \"VarFileInfo\"\n\
+  BEGIN\n\
+    VALUE \"Translation\", 0x0409, 1200\n\
+  END\n\
+END\n"
+    );
+
+    if let Err(e) = fs::write(&rc_path, rc_content) {
+        println!("cargo:warning=Failed to write hive_icon.rc: {e}");
+        return;
+    }
+
+    let target = std::env::var("TARGET").unwrap_or_default();
+    let rc_cmd = cc::windows_registry::find_tool(&target, "rc.exe");
+    let mut cmd = match rc_cmd {
+        Some(tool) => tool.to_command(),
+        None => std::process::Command::new("rc.exe"),
+    };
+
+    match cmd
+        .args([
+            "/nologo",
+            &format!("/fo{}", res_path.display()),
+            &rc_path.display().to_string(),
+        ])
+        .status()
+    {
+        Ok(status) if status.success() => {
+            println!("cargo:rustc-link-arg-bins={}", res_path.display());
+        }
+        Ok(status) => {
+            println!("cargo:warning=rc.exe exited with {status}; skipping Windows exe icon");
+        }
+        Err(e) => {
+            println!("cargo:warning=Could not run rc.exe ({e}); skipping Windows exe icon");
+        }
+    }
 }
