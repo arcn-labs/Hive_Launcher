@@ -1,0 +1,27 @@
+app-id: app.hive.Hive
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+command: hive
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=home
+modules:
+  - name: hive
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 hive /app/bin/hive
+      - install -Dm644 hive.desktop /app/share/applications/app.hive.Hive.desktop
+      - install -Dm644 hive-logo-256.png /app/share/icons/hicolor/256x256/apps/hive.png
+    sources:
+      - type: file
+        path: ../../target/release/hive
+      - type: file
+        path: ../hive.desktop
+      - type: file
+        path: ../../assets/brand/hive-logo-256.png

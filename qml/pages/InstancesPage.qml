@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import app.nectar
+import app.hive
 
 // Instances Page: Full Modrinth-style instance library and management
 Item {

@@ -236,7 +236,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Safely copy one or more external instances into Nectar without deleting the originals.
+/// Safely copy one or more external instances into Hive without deleting the originals.
 pub async fn import_external_instances(launcher_id: &str, paths: Vec<String>) -> ImportSummary {
     let svc = global_instance_service();
     let mut imported = 0usize;

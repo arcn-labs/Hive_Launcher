@@ -1,13 +1,13 @@
 [package]
-name = "nectar"
+name = "hive"
 version = "1.0.0"
 edition = "2024"
-authors = ["ARC", "The Nectar Contributors"]
+authors = ["ARC", "The Hive Contributors"]
 description = "A modern, lightning-fast Minecraft launcher crafted with Rust & Qt 6."
 license-file = "LICENSE"
 
 [[bin]]
-name = "nectar"
+name = "hive"
 path = "src/main.rs"
 
 [dependencies]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma Singleton
 import QtQuick
-import app.nectar
+import app.hive
 
 // The active theme: Bloom (Material You, seed presets, the default), Hive
 // (honey on charcoal or wax), Glass, Graphite (paper and slate), or Fluent

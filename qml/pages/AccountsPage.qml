@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQuick.Dialogs
-import app.nectar
+import app.hive
 
 // Accounts Page: Manage Minecraft profiles (Microsoft and offline accounts).
 Item {
@@ -382,6 +382,58 @@ Item {
                         iconPath: Icons.plus
                         text: qsTr("Add Account")
                         onClicked: page.showAddSheet = true
+                    }
+                }
+            }
+
+            // Discord Rich Presence toggle (OneClient-style, ON by default)
+            Card {
+                width: parent.width
+                padding: 18
+
+                RowLayout {
+                    width: parent.width
+                    spacing: 14
+
+                    Rectangle {
+                        width: 40; height: 40
+                        radius: 12
+                        color: Qt.rgba(0.345, 0.396, 0.949, 0.16)
+                        border.width: 1
+                        border.color: Qt.rgba(0.345, 0.396, 0.949, 0.35)
+
+                        Icon {
+                            anchors.centerIn: parent
+                            width: 20; height: 20
+                            path: Icons.globe
+                            color: "#7C86FF"
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Txt {
+                            role: "body"
+                            font.bold: true
+                            text: qsTr("Discord Rich Presence")
+                        }
+
+                        Txt {
+                            role: "bodySmall"
+                            muted: true
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Show your Hive Launcher and Minecraft activity on Discord.")
+                        }
+                    }
+
+                    Toggle {
+                        checked: Preferences.discordRpc
+                        onToggled: function(v) {
+                            Preferences.discordRpc = v
+                            AppController.setDiscordRpcEnabled(v)
+                        }
                     }
                 }
             }

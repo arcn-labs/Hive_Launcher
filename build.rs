@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Builds the QML module `app.nectar`, compiles in bundled fonts and shaders,
+//! Builds the QML module `app.hive`, compiles in bundled fonts and shaders,
 //! and links the C++ native window helpers and Qt 6.
 
 use std::{
@@ -178,13 +178,24 @@ fn wallpapers_qrc() -> PathBuf {
     out_qrc
 }
 
+fn brand_qrc() -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/brand/hive-logo.png");
+    println!("cargo::rerun-if-changed={}", path.display());
+    let clean_path = path.canonicalize().unwrap_or_else(|e| panic!("missing hive-logo.png: {e}"))
+        .display().to_string().trim_start_matches(r"\\?\").replace('\\', "/");
+    let qrc = format!("<RCC>\n  <qresource prefix=\"/brand\">\n    <file alias=\"hive-logo.png\">{clean_path}</file>\n  </qresource>\n</RCC>\n");
+    let out_qrc = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("brand.qrc");
+    fs::write(&out_qrc, qrc).expect("write brand.qrc");
+    out_qrc
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=src/mark.rs");
     for qml in QML.iter().chain(QML_SINGLETONS.iter()) {
         println!("cargo:rerun-if-changed={qml}");
     }
 
-    let module = QmlModule::new("app.nectar")
+    let module = QmlModule::new("app.hive")
         .qml_files(QML.iter().map(|f| QmlFile::from(*f)))
         .qml_files(QML_SINGLETONS.iter().map(|f| QmlFile::from(*f).singleton(true)));
 
@@ -202,6 +213,7 @@ fn main() {
         ])
         .qrc(fonts_qrc())
         .qrc(shaders_qrc())
+        .qrc(brand_qrc())
         .qrc(instance_icons_qrc())
         .qrc(wallpapers_qrc())
         .files([

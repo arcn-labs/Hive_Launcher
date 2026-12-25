@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import app.nectar
+import app.hive
 
 // A segmented choice: `options` is a list of { value, label }. A value can be a
 // number, as in the app size: `value` holds it as text, so they're compared as text.

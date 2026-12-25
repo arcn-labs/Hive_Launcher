@@ -383,14 +383,15 @@ NativeWindow::NativeWindow(QWindow *parent)
 {
     // Qt removes the system title bar and lets content fill the window.
 #ifdef _WIN32
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     if (systemBackdropSupported()) {
         setFlags(flags() | Qt::ExpandedClientAreaHint);
     } else {
-        // Windows 10 keeps drawing its own caption (icon, title, buttons) over an
-        // expanded client area. A frameless window has no caption at all; the
-        // app bar's buttons and WM_NCHITTEST still give drag, resize and maximize.
         setFlags(flags() | Qt::FramelessWindowHint);
     }
+#else
+    setFlags(flags() | Qt::FramelessWindowHint);
+#endif
     setColor(Qt::transparent);
 #elif defined(__linux__)
     setFlags(flags() | Qt::FramelessWindowHint);

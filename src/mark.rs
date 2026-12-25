@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The NectarLink mark, the Waggle Dance (`assets/brand/icon.svg`): two loops,
-//! the phone and the PC, around a drop of nectar, tilted like a bee's waggle
+//! The HiveLink mark, the Waggle Dance (`assets/brand/icon.svg`): two loops,
+//! the phone and the PC, around a drop of hive, tilted like a bee's waggle
 //! run, on an espresso tile with a warm glow. Drawn in code at any pixel
 //! size: the tray, window and toast icons at runtime, and the executable's
 //! icon at build time (`build.rs` includes this file), so every size is sharp
@@ -14,7 +14,7 @@ const GLOW: [f32; 3] = rgb(0x69, 0x3C, 0x00);
 const RIM: [f32; 3] = rgb(0xFF, 0xB9, 0x5F);
 const PHONE: [f32; 3] = rgb(0xFF, 0xF8, 0xF3);
 const PC: [f32; 3] = rgb(0xFF, 0xDD, 0xB8);
-const NECTAR: [f32; 3] = rgb(0xFF, 0xB9, 0x5F);
+const HIVE: [f32; 3] = rgb(0xFF, 0xB9, 0x5F);
 
 /// The loops in a 100×100 design grid, before the tilt: each is two cubic
 /// Béziers (start, control, control, end, control, control, end).
@@ -80,7 +80,7 @@ pub fn render(size: usize) -> Vec<u8> {
                     let (ux, uy) = (50.0 + dx * cos - dy * sin, 50.0 + dx * sin + dy * cos);
                     let half = g.stroke / 2.0;
                     let paint = if (dx * dx + dy * dy).sqrt() <= g.drop {
-                        NECTAR
+                        HIVE
                     } else if distance_to(&left, (ux, uy)) <= half {
                         PHONE
                     } else if distance_to(&right, (ux, uy)) <= half {
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(img.len(), size * size * 4);
         assert_eq!(pixel(&img, size, 0, 0)[3], 0, "rounded corner");
         let middle = pixel(&img, size, 32, 32);
-        assert_eq!(middle, [0xFF, 0xB9, 0x5F, 255], "the nectar drop");
+        assert_eq!(middle, [0xFF, 0xB9, 0x5F, 255], "the hive drop");
         // Near the top edge, between the loops: the dark tile.
         let tile = pixel(&img, size, 32, 8);
         assert!(tile[0] < 0x80 && tile[3] == 255, "{tile:?}");

@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Dialogs
-import app.nectar
+import app.hive
 
 // Modrinth-style Skin selector:
 // - Minimal account dropdown

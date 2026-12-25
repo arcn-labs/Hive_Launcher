@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Skins & Capes manager (Modrinth-style):
 //! - Renders crisp 3/4 shaded character preview PNGs (head+hat, torso+jacket, arms+sleeves, legs+pants)
-//!   and cropped cape front-face thumbnails cached under `~/.cache/nectar/skin_thumbs/`
+//!   and cropped cape front-face thumbnails cached under `~/.cache/hive/skin_thumbs/`
 //! - Bundles all 99 Modrinth default skins (`assets/skins/modrinth_defaults.json`, read-only/locked)
 //! - Fetches online Microsoft player's real Mojang skin & owned official capes
 //! - Uploads custom/selected skins directly to Mojang (`POST /minecraft/profile/skins`)
@@ -94,14 +94,14 @@ pub struct ProfileSkinsPayload {
 fn skins_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("nectar")
+        .join("hive")
         .join("skins")
 }
 
 fn thumbs_dir() -> PathBuf {
     dirs::cache_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("nectar")
+        .join("hive")
         .join("skin_thumbs")
 }
 
@@ -136,7 +136,7 @@ fn short_hash(s: &str) -> String {
 
 fn http_client() -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("NectarLauncher/0.1.0")
+        .user_agent("HiveLauncher/0.1.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(20))
         .build()?)
@@ -562,7 +562,7 @@ pub async fn fetch_profile_skins(account: &MinecraftAccount) -> ProfileSkinsPayl
 
 /// Upload raw PNG bytes to Mojang servers for a Microsoft account.
 async fn upload_skin_to_mojang(access_token: &str, png_bytes: &[u8], variant: &str) -> Result<String> {
-    let boundary = format!("----NectarBoundary{}", uuid::Uuid::new_v4().simple());
+    let boundary = format!("----HiveBoundary{}", uuid::Uuid::new_v4().simple());
     let norm_var = if variant.eq_ignore_ascii_case("slim") {
         "slim"
     } else {

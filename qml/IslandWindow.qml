@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Shapes
-import app.nectar
+import app.hive
 
 // Dynamic Island-style floating pill anchored at the top-center of the primary
 // monitor (340×40px compact, expanding smoothly to 380×88px on hover or incoming call).
@@ -15,7 +15,7 @@ Window {
 
     // GNOME on Wayland lets no app keep its own window on top. The "PiP on top"
     // extension does it for windows titled like this, for those who have it.
-    title: onWayland ? qsTr("Nectar Island") + " - PiP" : qsTr("Nectar Island")
+    title: onWayland ? qsTr("Hive Island") + " - PiP" : qsTr("Hive Island")
     // Clicks pass through while it's waiting with nothing to show (see keptForMinutes).
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
         | (hasActivity ? 0 : Qt.WindowTransparentForInput)
@@ -88,7 +88,7 @@ Window {
         target: NotificationList
         function onCountChanged() {
             const cur = NotificationList.count
-            if (cur > islandWin.lastNotificationCount && Preferences.nectarIslandNotifications
+            if (cur > islandWin.lastNotificationCount && Preferences.hiveIslandNotifications
                 && !AppController.notificationsPaused) {
                 islandWin.notificationToastActive = true
                 notificationToastTimer.restart()
@@ -172,7 +172,7 @@ Window {
         for (let i = 0; i < count; i++) {
             const item = mediaRepeater.itemAt(i)
             if (!item) continue
-            // Only surface phone media in Nectar Island (never PC-local media, which is already on the PC)
+            // Only surface phone media in Hive Island (never PC-local media, which is already on the PC)
             if (item.deviceId === "local") continue
             if (item.playing) {
                 if (!best || !best.playing) {
@@ -242,11 +242,11 @@ Window {
 
     readonly property bool hasMediaCandidate: mediaPlaying && mediaDeviceId !== "local" && mediaTitle.length > 0
     readonly property string mode: {
-        if (Preferences.nectarIslandCalls && PhoneCall.active) return "call"
-        if (Preferences.nectarIslandTransfers && (TransferList.active > 0 || transferJustFinished)) return "transfer"
-        if (Preferences.nectarIslandMedia && hasMediaCandidate) return "media"
-        if (Preferences.nectarIslandNotifications && notificationToastActive && NotificationList.count > 0) return "notification"
-        if (Preferences.nectarIslandTransfers && TransferList.waitingCount > 0) return "waiting"
+        if (Preferences.hiveIslandCalls && PhoneCall.active) return "call"
+        if (Preferences.hiveIslandTransfers && (TransferList.active > 0 || transferJustFinished)) return "transfer"
+        if (Preferences.hiveIslandMedia && hasMediaCandidate) return "media"
+        if (Preferences.hiveIslandNotifications && notificationToastActive && NotificationList.count > 0) return "notification"
+        if (Preferences.hiveIslandTransfers && TransferList.waitingCount > 0) return "waiting"
         return "idle"
     }
 
@@ -273,7 +273,7 @@ Window {
         interval: 10 * 60 * 1000
         onTriggered: islandWin.keptForMinutes = false
     }
-    visible: Preferences.nectarIsland && (hasActivity || keptForMinutes)
+    visible: Preferences.hiveIsland && (hasActivity || keptForMinutes)
 
     onVisibleChanged: {
         if (!visible) {
@@ -299,14 +299,14 @@ Window {
 
     Connections {
         target: Preferences
-        function onNectarIslandChanged() {
-            if (Preferences.nectarIsland) {
+        function onHiveIslandChanged() {
+            if (Preferences.hiveIsland) {
                 Qt.callLater(() => AppController.styleShelfWindow())
             }
         }
     }
 
-    readonly property bool expanded: pillHover.hovered || (Preferences.nectarIslandCalls && PhoneCall.active && PhoneCall.ringing)
+    readonly property bool expanded: pillHover.hovered || (Preferences.hiveIslandCalls && PhoneCall.active && PhoneCall.ringing)
     readonly property real pillWidth: expanded ? 380 : 340
     readonly property real pillHeight: expanded ? 88 : 40
     width: 400
@@ -331,8 +331,8 @@ Window {
         if (mode === "waiting")
             return qsTr("%1 waiting").arg(TransferList.waitingCount)
         return DeviceList.count > 0
-            ? qsTr("Nectar Island · %1").arg(DeviceList.deviceNameAt(0))
-            : qsTr("Nectar Island · Ready")
+            ? qsTr("Hive Island · %1").arg(DeviceList.deviceNameAt(0))
+            : qsTr("Hive Island · Ready")
     }
 
     readonly property string secondaryLabel: {
@@ -361,7 +361,7 @@ Window {
                 : base
         }
         if (mode === "notification")
-            return qsTr("Click to view in NectarLink")
+            return qsTr("Click to view in HiveLink")
         if (mode === "waiting") {
             return DeviceList.count > 0
                 ? qsTr("Will send when %1 is back").arg(DeviceList.deviceNameAt(0))
@@ -378,7 +378,7 @@ Window {
         // Hidden repeaters inside Item scope so QtQuick instantiates delegates cleanly
         Repeater {
             id: mediaRepeater
-            model: Preferences.nectarIsland ? MediaList : null
+            model: Preferences.hiveIsland ? MediaList : null
             onItemAdded: islandWin.recomputeMedia()
             onItemRemoved: islandWin.recomputeMedia()
             delegate: Item {
@@ -414,7 +414,7 @@ Window {
 
         Repeater {
             id: transferRepeater
-            model: Preferences.nectarIsland ? TransferList : null
+            model: Preferences.hiveIsland ? TransferList : null
             onItemAdded: islandWin.recomputeTransfer()
             onItemRemoved: islandWin.recomputeTransfer()
             delegate: Item {

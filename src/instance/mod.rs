@@ -19,19 +19,19 @@ pub use version::VersionService;
 
 static INSTANCE_SERVICE: OnceLock<InstanceService> = OnceLock::new();
 
-/// Returns the default instances directory: `~/.local/share/nectar/instances`
+/// Returns the default instances directory: `~/.local/share/hive/instances`
 pub fn default_instances_dir() -> PathBuf {
     if let Some(data_dir) = dirs::data_dir() {
-        data_dir.join("nectar").join("instances")
+        data_dir.join("hive").join("instances")
     } else {
         PathBuf::from("instances")
     }
 }
 
-/// Returns the cache directory for manifests: `~/.cache/nectar`
+/// Returns the cache directory for manifests: `~/.cache/hive`
 pub fn default_cache_dir() -> PathBuf {
     if let Some(cache_dir) = dirs::cache_dir() {
-        cache_dir.join("nectar")
+        cache_dir.join("hive")
     } else {
         PathBuf::from("cache")
     }

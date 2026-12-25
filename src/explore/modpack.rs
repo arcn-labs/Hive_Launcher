@@ -103,7 +103,7 @@ fn http_client() -> reqwest::Client {
     let mut headers = HeaderMap::new();
     headers.insert(
         USER_AGENT,
-        HeaderValue::from_static("ARC/Nectar-Minecraft-Launcher/0.1.0"),
+        HeaderValue::from_static("ARC/Hive-Minecraft-Launcher/0.1.0"),
     );
     reqwest::Client::builder()
         .default_headers(headers)
@@ -116,7 +116,7 @@ fn cf_http_client() -> reqwest::Client {
     let mut headers = HeaderMap::new();
     headers.insert(
         USER_AGENT,
-        HeaderValue::from_static("ARC/Nectar-Minecraft-Launcher/0.1.0"),
+        HeaderValue::from_static("ARC/Hive-Minecraft-Launcher/0.1.0"),
     );
     headers.insert("x-api-key", HeaderValue::from_static(CURSEFORGE_API_KEY));
     reqwest::Client::builder()
@@ -678,7 +678,7 @@ where
 
     on_progress(0.08, "Downloading modpack archive…");
     let tmp_path = std::env::temp_dir().join(format!(
-        "nectar-modpack-{}-{}.{ext}",
+        "hive-modpack-{}-{}.{ext}",
         project_id,
         uuid::Uuid::new_v4()
     ));

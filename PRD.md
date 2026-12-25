@@ -1,18 +1,18 @@
-# Product Requirements Document (PRD) — Nectar
+# Product Requirements Document (PRD) — Hive
 
-**Project Name**: Nectar  
+**Project Name**: Hive  
 **Document Version**: 1.0.0  
 **Status**: Approved & Active  
 **Author**: ARC & Antigravity  
-**Repository**: [ItsARCn/Nectar](https://github.com/ItsARCn/Nectar)  
+**Repository**: [itsARCn/Hive_Launcher](https://github.com/itsARCn/Hive_Launcher_Launcher)  
 
 ---
 
 ## 1. Executive Summary & Vision
 
-**Nectar** is a high-performance, modern Minecraft launcher built with a **Rust** backend and a **Qt 6 (QML)** frontend. 
+**Hive** is a high-performance, modern Minecraft launcher built with a **Rust** backend and a **Qt 6 (QML)** frontend. 
 
-It directly adopts the award-winning design language, component hierarchy, and styling from [NectarLink](reference/nectar) (*Hive*, *Glass*, *Graphite*, *Bloom* themes), combined with the battle-tested authentication and Minecraft runtime architecture from [OneLauncher](reference/onelauncher).
+It directly adopts the award-winning design language, component hierarchy, and styling from [HiveLink](reference/hive) (*Hive*, *Glass*, *Graphite*, *Bloom* themes), combined with the battle-tested authentication and Minecraft runtime architecture from [OneLauncher](reference/onelauncher).
 
 ### Core Value Proposition
 - **Lightning Performance**: Sub-second startup, low memory footprint (<60 MB idle), and multi-threaded parallel asset downloads in Rust.
@@ -34,20 +34,20 @@ It directly adopts the award-winning design language, component hierarchy, and s
 ## 3. System Architecture & Tech Stack
 
 ```
-Nectar Workspace
+Hive Workspace
 ├── reference/
-│   ├── nectar/                 # Reference UI, QML components, shaders & tokens
+│   ├── hive/                 # Reference UI, QML components, shaders & tokens
 │   └── onelauncher/            # Reference Minecraft auth & launch logic
 ├── core/
-│   ├── nectar-common/          # Shared models (Instance, Account, Version)
-│   ├── nectar-auth/            # Dual Auth: Offline (MD5 v3) & Microsoft (OAuth/XBL/Mojang)
-│   ├── nectar-manifest/        # Mojang, Fabric, Quilt, Forge/NeoForge metadata
-│   ├── nectar-downloader/      # Async concurrent chunk downloader with SHA verification
-│   └── nectar-runner/          # Java runtime detector, classpath builder & supervisor
+│   ├── hive-common/          # Shared models (Instance, Account, Version)
+│   ├── hive-auth/            # Dual Auth: Offline (MD5 v3) & Microsoft (OAuth/XBL/Mojang)
+│   ├── hive-manifest/        # Mojang, Fabric, Quilt, Forge/NeoForge metadata
+│   ├── hive-downloader/      # Async concurrent chunk downloader with SHA verification
+│   └── hive-runner/          # Java runtime detector, classpath builder & supervisor
 ├── desktop/
 │   ├── app/                    # CXX-Qt bridge & desktop entry point
 │   ├── qml/
-│   │   ├── components/         # Reused NectarLink cards, buttons, sliders, sheets
+│   │   ├── components/         # Reused HiveLink cards, buttons, sliders, sheets
 │   │   ├── pages/              # Instances, Home, Mods, Accounts, Settings
 │   │   ├── Theme.qml           # Palette provider (Hive, Glass, Graphite, Fluent)
 │   │   └── MainWindow.qml      # Main window shell & navigation rail
@@ -64,9 +64,9 @@ Nectar Workspace
 ## 4. UI/UX Strategy: Baseline Replication & Adaptation
 
 ### Approach
-We copy the entire NectarLink desktop UI structure as a baseline to ensure an immediate running, fully styled native window. From this baseline, we adapt and specialize each page:
+We copy the entire HiveLink desktop UI structure as a baseline to ensure an immediate running, fully styled native window. From this baseline, we adapt and specialize each page:
 
-| NectarLink Source Page | Nectar Minecraft Launcher View | Purpose / Content |
+| HiveLink Source Page | Hive Minecraft Launcher View | Purpose / Content |
 | :--- | :--- | :--- |
 | `MainWindow.qml` + Rail | Main Shell | Navigation rail: Home, Instances, Mods & Packs, Accounts, Settings. |
 | `HomePage.qml` | Launch Dashboard | Hero card for active instance, big "Play" button, quick RAM allocation preview, recent game activity. |
@@ -80,7 +80,7 @@ We copy the entire NectarLink desktop UI structure as a baseline to ensure an im
 
 ## 5. Detailed Functional Specifications
 
-### 5.1. Authentication Subsystem (`nectar-auth`)
+### 5.1. Authentication Subsystem (`hive-auth`)
 Inspired by `oneclient_auth` from OneLauncher:
 
 #### A. Offline Accounts
@@ -91,7 +91,7 @@ Inspired by `oneclient_auth` from OneLauncher:
 #### B. Online Accounts (Microsoft OAuth 2.0 + Xbox Live + Mojang)
 * **Device Authorization Flow (RFC 8628)**:
   1. Requests device code from Microsoft Identity endpoint (`scope: XboxLive.signin offline_access`).
-  2. Displays the 8-character code in the UI using NectarLink's `CodeDigits.qml` component with a 1-click "Copy & Open Browser" button.
+  2. Displays the 8-character code in the UI using HiveLink's `CodeDigits.qml` component with a 1-click "Copy & Open Browser" button.
   3. Background task polls Microsoft token endpoint with exponential backoff.
 * **Xbox Live & XSTS Handshake**:
   1. Authenticates against `user.auth.xboxlive.com`.
@@ -104,7 +104,7 @@ Inspired by `oneclient_auth` from OneLauncher:
   1. Stores encrypted refresh token locally.
   2. Silently refreshes expired 24h Mojang tokens on launcher startup or game launch.
 
-### 5.2. Instance Management Subsystem (`nectar-manifest` & `nectar-common`)
+### 5.2. Instance Management Subsystem (`hive-manifest` & `hive-common`)
 * **Instance Sandbox**: Each instance resides in `instances/<id>/`:
   * `.minecraft/mods/`
   * `.minecraft/config/`
@@ -117,19 +117,19 @@ Inspired by `oneclient_auth` from OneLauncher:
   * Quilt Loader.
   * Forge & NeoForge.
 
-### 5.3. High-Speed Download Subsystem (`nectar-downloader`)
+### 5.3. High-Speed Download Subsystem (`hive-downloader`)
 * Asynchronous chunk downloads via `reqwest` and `tokio`.
 * Verifies SHA-1 / SHA-256 hashes against Mojang/Fabric manifests.
 * Extracts platform-specific native libraries (`.so`, `.dll`, `.dylib`) with rule filtering (OS, arch).
 * UI progress reporting via CXX-Qt signals to smooth progress rings and status toasts.
 
-### 5.4. Java Runtime & Process Supervision (`nectar-runner`)
+### 5.4. Java Runtime & Process Supervision (`hive-runner`)
 * Auto-detects installed Java installations across system paths (`/usr/lib/jvm`, Windows registry, standard Linux paths).
 * Validates Java version compatibility (e.g. Java 8 for Minecraft $\le 1.16$, Java 17 for $1.17-1.20.4$, Java 21 for $1.20.5+$).
 * Constructs JVM classpath (`libraries/*.jar:client.jar`), natives directory path, and game arguments.
 * Spawns game child process; captures and pipes stdout/stderr into an in-launcher live console with crash diagnosis.
 
-### 5.5. Content & Mod Management (`nectar-content`)
+### 5.5. Content & Mod Management (`hive-content`)
 * Direct integration with the **Modrinth API v2**:
   * Search mods, modpacks, resource packs, shaders.
   * Filter by Minecraft version and mod loader (Fabric/Forge/NeoForge).
@@ -159,9 +159,9 @@ flowchart LR
 
 * **Milestone 1: UI Shell Baseline (Immediate Next Step)**
   * Scaffold Rust + CXX-Qt project workspace.
-  * Copy NectarLink UI tokens, theme system, shaders, and core components into `desktop/`.
-  * Verify native window compiles, launches, and renders the Nectar shell cleanly.
-* **Milestone 2: Dual Auth Engine (`nectar-auth`)**
+  * Copy HiveLink UI tokens, theme system, shaders, and core components into `desktop/`.
+  * Verify native window compiles, launches, and renders the Hive shell cleanly.
+* **Milestone 2: Dual Auth Engine (`hive-auth`)**
   * Implement offline account generator (MD5 UUID).
   * Implement Microsoft OAuth Device Code flow using `oneclient_auth` patterns.
   * Connect Account Manager QML page with skin rendering.

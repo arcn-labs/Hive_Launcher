@@ -2,11 +2,11 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Dialogs
-import app.nectar
+import app.hive
 
-// Nectar First-Run Setup & Onboarding Wizard
+// Hive First-Run Setup & Onboarding Wizard
 // Steps:
-// 0. Welcome to Nectar
+// 0. Welcome to Hive
 // 1. Customize Theme & Appearance
 // 2. Choose Your Account (Online / Offline)
 // 3. Instances Directory (Default / Custom)
@@ -31,7 +31,7 @@ FocusScope {
     }
 
     readonly property var stepTitles: [
-        qsTr("Welcome to Nectar"),
+        qsTr("Welcome to Hive"),
         qsTr("Customize Appearance"),
         qsTr("Choose Your Account"),
         qsTr("Instances Directory"),
@@ -41,7 +41,7 @@ FocusScope {
 
     readonly property var stepSubtitles: [
         qsTr("The modern, fast, and customizable Minecraft launcher. Let's get everything set up in a few quick steps."),
-        qsTr("Choose how Nectar looks and feels on your desktop with dynamic Material You themes."),
+        qsTr("Choose how Hive looks and feels on your desktop with dynamic Material You themes."),
         qsTr("Sign in with your official Microsoft account or create an offline profile to jump right in."),
         qsTr("Choose where your Minecraft instances, modpacks, and game data will be stored."),
         qsTr("Allocate memory and fine-tune your Minecraft launch preferences."),
@@ -234,7 +234,7 @@ FocusScope {
                                     ColumnLayout {
                                         spacing: 4
                                         Txt {
-                                            text: qsTr("Welcome to Nectar")
+                                            text: qsTr("Welcome to Hive")
                                             role: "title"
                                             size: 18
                                         }
@@ -1096,7 +1096,7 @@ FocusScope {
                                     Layout.fillWidth: true
                                     iconPath: Icons.mirror
                                     title: qsTr("Hide Launcher on Game Start")
-                                    description: qsTr("Minimizes or hides Nectar when Minecraft is running to save background memory.")
+                                    description: qsTr("Minimizes or hides Hive when Minecraft is running to save background memory.")
                                     Toggle {
                                         checked: Preferences.hideOnLaunch
                                         onToggled: (on) => Preferences.hideOnLaunch = on
@@ -1154,7 +1154,7 @@ FocusScope {
                                             weight: 700
                                         }
                                         Txt {
-                                            text: qsTr("Nectar is configured and ready for your Minecraft adventures.")
+                                            text: qsTr("Hive is configured and ready for your Minecraft adventures.")
                                             role: "caption"
                                             color: Theme.surfaceContentVariant
                                         }
@@ -1288,7 +1288,7 @@ FocusScope {
 
             Button {
                 text: wizard.step === wizard.totalSteps - 1
-                    ? qsTr("Launch Nectar")
+                    ? qsTr("Launch Hive")
                     : (wizard.step === 0 ? qsTr("Get Started") : qsTr("Next"))
                 iconPath: wizard.step === wizard.totalSteps - 1 ? Icons.play : Icons.chevronRight
                 variant: "fill"

@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Nectar
+Name=Hive Launcher
 Comment=A fast, modern Minecraft launcher crafted with Rust & Qt 6
-Exec=nectar
-Icon=nectar
+Exec=hive
+Icon=hive
 Terminal=false
 Categories=Game;
 Keywords=minecraft;launcher;mods;modrinth;curseforge;
-StartupWMClass=nectar
+StartupWMClass=hive

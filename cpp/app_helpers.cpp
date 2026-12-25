@@ -25,6 +25,10 @@
 #include <QtGui/QPixmap>
 #include <QtGui/QPixmapCache>
 #include <QtQml/QQmlApplicationEngine>
+#include <QtCore/QBuffer>
+#include <QtCore/QMetaObject>
+#include <QtCore/QThread>
+#include <QtGui/QClipboard>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickWindow>
 
@@ -109,12 +113,12 @@ void show_main_window()
                 win->setVisible(true);
                 QMetaObject::invokeMethod(win, "restoreAndBringToFront");
 
-                if (const char *shotPath = std::getenv("NECTAR_SCREENSHOT_PATH")) {
-                    const char *pageName = std::getenv("NECTAR_SCREENSHOT_PAGE");
+                if (const char *shotPath = std::getenv("HIVE_SCREENSHOT_PATH")) {
+                    const char *pageName = std::getenv("HIVE_SCREENSHOT_PAGE");
                     QString page = pageName ? QString::fromUtf8(pageName) : QStringLiteral("home");
                     QString outPath = QString::fromUtf8(shotPath);
                     int delayMs = 1500;
-                    if (const char *envDelay = std::getenv("NECTAR_SCREENSHOT_DELAY_MS")) {
+                    if (const char *envDelay = std::getenv("HIVE_SCREENSHOT_DELAY_MS")) {
                         int parsed = std::atoi(envDelay);
                         if (parsed > 0) delayMs = parsed;
                     }
@@ -387,11 +391,11 @@ bool install_translator(rust::Str dir, rust::Str language)
             break;
     }
 
-    // NectarLink's own strings, staged beside the executable. A locale with no
-    // translation (`nectarlink_es_ES.qm` missing), or English, stays English.
+    // HiveLink's own strings, staged beside the executable. A locale with no
+    // translation (`hivelink_es_ES.qm` missing), or English, stays English.
     bool installed = false;
     auto *app = new QTranslator(QCoreApplication::instance());
-    if (app->load(locale, QStringLiteral("nectar"), QStringLiteral("_"), folder)) {
+    if (app->load(locale, QStringLiteral("hive"), QStringLiteral("_"), folder)) {
         installed = QCoreApplication::installTranslator(app);
         appTranslator() = app;
     } else {
@@ -743,7 +747,7 @@ std::vector<std::string> processArguments()
     while (std::getline(cmdline, arg, '\0'))
         args.push_back(arg);
     if (args.empty())
-        args.emplace_back("nectar");
+        args.emplace_back("hive");
     return args;
 }
 } // namespace
@@ -765,7 +769,7 @@ std::unique_ptr<QGuiApplication> create_qt_app()
     static int s_argc = static_cast<int>(s_args.size());
     auto app = std::unique_ptr<QGuiApplication>(new QApplication(s_argc, s_argv_list.data()));
     // On Wayland this is the app id, which is how the dock finds our icon and name.
-    QGuiApplication::setDesktopFileName(QStringLiteral("nectar"));
+    QGuiApplication::setDesktopFileName(QStringLiteral("hive"));
     QObject::connect(app.get(), &QCoreApplication::aboutToQuit, app.get(), []() {
         qtEventLoopRunning().store(false, std::memory_order_release);
     });
@@ -783,7 +787,7 @@ std::unique_ptr<QGuiApplication> create_qt_app()
     return app;
 #else
     static int s_argc = 1;
-    static char s_arg0[] = "nectar";
+    static char s_arg0[] = "hive";
     static char *s_argv[] = { s_arg0, nullptr };
     return std::make_unique<QGuiApplication>(s_argc, s_argv);
 #endif
@@ -1334,16 +1338,29 @@ bool linux_clipboard_write_text(rust::Str text, rust::Str html, rust::Str rtf, b
 bool copy_text_to_clipboard(rust::Str text)
 {
     const QString qtext = QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+#ifdef __linux__
     return runOnQtMainThreadSync([&]() {
         if (QClipboard *cb = QGuiApplication::clipboard()) {
             cb->setText(qtext);
         }
     });
+#else
+    if (QCoreApplication *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(app, [qtext]() {
+            if (QClipboard *cb = QGuiApplication::clipboard()) {
+                cb->setText(qtext);
+            }
+        }, Qt::QueuedConnection);
+        return true;
+    }
+    return false;
+#endif
 }
 
 bool copy_image_file_to_clipboard(rust::Str file_path)
 {
     const QString qpath = QString::fromUtf8(file_path.data(), static_cast<qsizetype>(file_path.size()));
+#ifdef __linux__
     bool ok = false;
     if (runOnQtMainThreadSync([&]() {
             QClipboard *cb = QGuiApplication::clipboard();
@@ -1366,6 +1383,29 @@ bool copy_image_file_to_clipboard(rust::Str file_path)
         return ok;
     }
     return false;
+#else
+    if (QCoreApplication *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(app, [qpath]() {
+            QClipboard *cb = QGuiApplication::clipboard();
+            if (!cb)
+                return;
+            QImage img(qpath);
+            if (img.isNull())
+                return;
+            auto *mime = new QMimeData();
+            mime->setImageData(img);
+            QByteArray pngBytes;
+            QBuffer buffer(&pngBytes);
+            buffer.open(QIODevice::WriteOnly);
+            img.save(&buffer, "PNG");
+            mime->setData(QStringLiteral("image/png"), pngBytes);
+            mime->setUrls({QUrl::fromLocalFile(qpath)});
+            cb->setMimeData(mime, QClipboard::Clipboard);
+        }, Qt::QueuedConnection);
+        return true;
+    }
+    return false;
+#endif
 }
 
 bool linux_clipboard_write_image_png(rust::Slice<const uint8_t> png)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Real Minecraft launch pipeline: resolves Vanilla/Fabric/Quilt metadata,
-//! downloads client JAR, libraries, natives, and assets into `~/.local/share/nectar/meta/`,
+//! downloads client JAR, libraries, natives, and assets into `~/.local/share/hive/meta/`,
 //! builds the JVM command line, and spawns the game process with live log streaming.
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -27,11 +27,11 @@ const RESOURCES_BASE_URL: &str = "https://resources.download.minecraft.net";
 const FABRIC_META_BASE: &str = "https://meta.fabricmc.net/v2";
 const QUILT_META_BASE: &str = "https://meta.quiltmc.org/v3";
 
-/// Shared runtime metadata directory: `~/.local/share/nectar/meta/`
+/// Shared runtime metadata directory: `~/.local/share/hive/meta/`
 pub fn meta_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("nectar")
+        .join("hive")
         .join("meta")
 }
 
@@ -70,7 +70,7 @@ fn log_ts() -> String {
 async fn log_line(svc: &InstanceService, id: &str, level: &str, msg: impl AsRef<str>) {
     svc.append_live_log(
         id,
-        format!("[{}] [Nectar/{}]: {}", log_ts(), level, msg.as_ref()),
+        format!("[{}] [Hive/{}]: {}", log_ts(), level, msg.as_ref()),
     )
     .await;
 }
@@ -569,7 +569,7 @@ where
 {
     let id = &inst.id;
     let client = Client::builder()
-        .user_agent("NectarLauncher/0.1.0")
+        .user_agent("HiveLauncher/0.1.0")
         .pool_max_idle_per_host(64)
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(45))
@@ -631,7 +631,7 @@ where
                 "Using Java {} ({}{})",
                 found.major,
                 found.path,
-                if found.managed { ", Nectar-managed" } else { "" }
+                if found.managed { ", Hive-managed" } else { "" }
             ),
         )
         .await;
@@ -646,7 +646,7 @@ where
         .await;
         on_progress(
             0.04,
-            format!("Downloading Nectar Java {required_java_major}..."),
+            format!("Downloading Hive Java {required_java_major}..."),
         );
         let installed = java::install_managed_java(required_java_major).await?;
         log_line(
@@ -871,7 +871,7 @@ where
         "natives_directory",
         natives_dir.to_string_lossy().to_string(),
     );
-    vars.insert("launcher_name", "Nectar".to_string());
+    vars.insert("launcher_name", "Hive".to_string());
     vars.insert("launcher_version", "0.1.0".to_string());
     vars.insert("classpath", classpath.clone());
     vars.insert("library_directory", libs_dir.to_string_lossy().to_string());

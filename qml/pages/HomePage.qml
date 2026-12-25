@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Effects
-import app.nectar
+import app.hive
 
 // Home: Modern Cinematic Bento Dashboard.
 // Features a dynamic Hero Stage with active instance status, title, version/loader pills,

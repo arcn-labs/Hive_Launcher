@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
-import app.nectar
+import app.hive
 
 // In-app Features Guide page: searchable and filterable reference to every
-// NectarLink feature, live capability status when a phone is connected,
+// HiveLink feature, live capability status when a phone is connected,
 // "Show me" navigation, and "Learn more" reader sheet with handbook tabs.
 Item {
     id: guide
@@ -257,7 +257,7 @@ Item {
             area: "camera_audio",
             capKey: "webcam",
             toggleKey: "",
-            summary: qsTr("Use your phone camera as the NectarLink Virtual Camera in Zoom, Teams, Meet, and OBS."),
+            summary: qsTr("Use your phone camera as the HiveLink Virtual Camera in Zoom, Teams, Meet, and OBS."),
             whereLabel: qsTr("Home › Phone as webcam"),
             needsLabel: qsTr("Camera permission on phone and Virtual Camera registered on PC"),
             targetId: "settings:camera_audio:webcam",
@@ -384,19 +384,19 @@ Item {
             docKey: "shelf"
         },
         {
-            id: "nectar_island",
-            name: qsTr("Nectar Island"),
+            id: "hive_island",
+            name: qsTr("Hive Island"),
             icon: Icons.island,
             area: "surfaces",
             capKey: "",
             toggleKey: "",
             pcLocal: true,
-            prefKey: "nectarIsland",
+            prefKey: "hiveIsland",
             summary: qsTr("Compact floating pill at the top center of your monitor for calls, transfers, media, and alerts."),
-            whereLabel: qsTr("Settings › General › Nectar Island"),
-            needsLabel: qsTr("Nectar Island enabled in Settings"),
+            whereLabel: qsTr("Settings › General › Hive Island"),
+            needsLabel: qsTr("Hive Island enabled in Settings"),
             targetId: "settings:general:island",
-            docKey: "nectar-island"
+            docKey: "hive-island"
         },
         {
             id: "timeline",
@@ -583,7 +583,7 @@ Item {
 
             Txt {
                 Layout.fillWidth: true
-                text: qsTr("Every feature in NectarLink, what it needs, and where to find it.")
+                text: qsTr("Every feature in HiveLink, what it needs, and where to find it.")
                 role: "body"
                 color: Theme.surfaceContentVariant
                 wrapMode: Text.WordWrap

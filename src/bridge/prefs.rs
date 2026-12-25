@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Persistent Preferences singleton for QML (`~/.config/nectar/preferences.json`).
+//! Persistent Preferences singleton for QML (`~/.config/hive/preferences.json`).
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -47,7 +47,7 @@ impl Default for PersistedPrefs {
     fn default() -> Self {
         let default_instances_dir = dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("nectar")
+            .join("hive")
             .join("instances")
             .to_string_lossy()
             .to_string();
@@ -90,7 +90,7 @@ impl Default for PersistedPrefs {
 pub fn prefs_file_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("nectar")
+        .join("hive")
         .join("preferences.json")
 }
 
@@ -103,19 +103,19 @@ pub fn load_persisted_prefs() -> PersistedPrefs {
     };
 
     // Allow env var overrides for testing/debugging
-    if let Ok(v) = std::env::var("NECTAR_THEME") { p.theme = v; }
-    if let Ok(v) = std::env::var("NECTAR_SEED") { p.seed = v; }
-    if let Ok(v) = std::env::var("NECTAR_COLOR_MODE") { p.color_mode = v; }
-    if let Ok(v) = std::env::var("NECTAR_WINDOW_CONTROLS_STYLE") { p.window_controls_style = v; }
-    if let Ok(v) = std::env::var("NECTAR_WALLPAPER") { p.homepage_wallpaper = v; }
-    if let Ok(v) = std::env::var("NECTAR_GAME_DIR") { p.game_directory = v; }
-    if let Ok(v) = std::env::var("NECTAR_WALKTHROUGH_COMPLETED") {
+    if let Ok(v) = std::env::var("HIVE_THEME") { p.theme = v; }
+    if let Ok(v) = std::env::var("HIVE_SEED") { p.seed = v; }
+    if let Ok(v) = std::env::var("HIVE_COLOR_MODE") { p.color_mode = v; }
+    if let Ok(v) = std::env::var("HIVE_WINDOW_CONTROLS_STYLE") { p.window_controls_style = v; }
+    if let Ok(v) = std::env::var("HIVE_WALLPAPER") { p.homepage_wallpaper = v; }
+    if let Ok(v) = std::env::var("HIVE_GAME_DIR") { p.game_directory = v; }
+    if let Ok(v) = std::env::var("HIVE_WALKTHROUGH_COMPLETED") {
         p.walkthrough_completed = v == "1" || v == "true";
     }
-    if let Ok(v) = std::env::var("NECTAR_WALKTHROUGH_STEP").and_then(|s| s.parse::<i32>().map_err(|_| std::env::VarError::NotPresent)) {
+    if let Ok(v) = std::env::var("HIVE_WALKTHROUGH_STEP").and_then(|s| s.parse::<i32>().map_err(|_| std::env::VarError::NotPresent)) {
         p.walkthrough_step = v;
     }
-    if let Ok(v) = std::env::var("NECTAR_ALLOCATED_RAM_MB").and_then(|s| s.parse::<i32>().map_err(|_| std::env::VarError::NotPresent)) {
+    if let Ok(v) = std::env::var("HIVE_ALLOCATED_RAM_MB").and_then(|s| s.parse::<i32>().map_err(|_| std::env::VarError::NotPresent)) {
         p.allocated_ram_mb = v;
     }
     p
@@ -237,7 +237,7 @@ impl Default for PreferencesRust {
         let p = load_persisted_prefs();
         let default_instances_dir = dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("nectar")
+            .join("hive")
             .join("instances")
             .to_string_lossy()
             .to_string();

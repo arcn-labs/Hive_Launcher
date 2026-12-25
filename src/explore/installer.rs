@@ -10,7 +10,7 @@ use super::types::VersionFileItem;
 fn instances_root() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("nectar")
+        .join("hive")
         .join("instances")
 }
 

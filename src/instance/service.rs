@@ -1663,7 +1663,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_create_and_delete_instance() {
-        let tmp = std::env::temp_dir().join(format!("nectar_test_{}", uuid::Uuid::new_v4()));
+        let tmp = std::env::temp_dir().join(format!("hive_test_{}", uuid::Uuid::new_v4()));
         let instances_dir = tmp.join("instances");
         let cache_dir = tmp.join("cache");
         let service = InstanceService::new(instances_dir, cache_dir);

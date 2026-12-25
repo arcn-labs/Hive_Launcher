@@ -12,14 +12,15 @@
 #endif
 
 [Setup]
-AppName=Nectar
+AppName=Hive Launcher
 AppVersion={#AppVersion}
 AppPublisher=ARC
-AppPublisherURL=https://github.com/itsARCn/Nectar
-DefaultDirName={autopf}\Nectar
-DefaultGroupName=Nectar
+AppPublisherURL=https://github.com/itsARCn/Hive_Launcher
+DefaultDirName={autopf}\Hive
+DefaultGroupName=Hive Launcher
 OutputDir=..\..\
-OutputBaseFilename=nectar-{#AppTag}-windows-{#AppArch}-setup
+OutputBaseFilename=hive-{#AppTag}-windows-{#AppArch}-setup
+SetupIconFile=..\..\assets\brand\hive-logo.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -29,11 +30,11 @@ PrivilegesRequired=lowest
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Nectar"; Filename: "{app}\nectar.exe"
-Name: "{autodesktop}\Nectar"; Filename: "{app}\nectar.exe"; Tasks: desktopicon
+Name: "{group}\Hive"; Filename: "{app}\hive.exe"
+Name: "{autodesktop}\Hive"; Filename: "{app}\hive.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Run]
-Filename: "{app}\nectar.exe"; Description: "Launch Nectar"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\hive.exe"; Description: "Launch Hive Launcher"; Flags: nowait postinstall skipifsilent

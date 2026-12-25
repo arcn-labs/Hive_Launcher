@@ -19,7 +19,7 @@ impl CredentialsStore {
     pub fn auth_file_path() -> PathBuf {
         dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("nectar")
+            .join("hive")
             .join("accounts.json")
     }
 

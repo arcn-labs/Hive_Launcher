@@ -1,4 +1,4 @@
-# Nectar
+# Hive Launcher
 
 A fast, modern Minecraft launcher crafted with **Rust** and **Qt 6 (`cxx-qt`)**.
 
@@ -18,14 +18,14 @@ A fast, modern Minecraft launcher crafted with **Rust** and **Qt 6 (`cxx-qt`)**.
 - C++17 compiler & `pkg-config`
 
 ```bash
-git clone https://github.com/itsARCn/Nectar.git
-cd Nectar
+git clone https://github.com/itsARCn/Hive_Launcher.git
+cd Hive_Launcher
 cargo build --release
-./target/release/nectar
+./target/release/hive
 ```
 
 ## Releases
 Releases are built manually via GitHub Actions (`.github/workflows/release.yml`) for **Linux (`amd64` / `arm64`)** and **Windows (`amd64` / `arm64`)**, tagged automatically from `Cargo.toml` with notes read from `release-notes/v<major>.<minor>.md`.
 
 ## License
-Licensed under the **[Nectar Source-Available Personal Use License (No Redistribution)](LICENSE)** — free to view, edit, and build for personal use, with redistribution prohibited without written permission.
+Licensed under the **[Hive Source-Available Personal Use License (No Redistribution)](LICENSE)** — free to view, edit, and build for personal use, with redistribution prohibited without written permission.

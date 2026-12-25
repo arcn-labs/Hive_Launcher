@@ -1,24 +1,28 @@
-name: "nectar"
+name: "hive"
 arch: "${NFPM_ARCH}"
 platform: "linux"
 version: "${NFPM_VERSION}"
 section: "games"
 priority: "optional"
-maintainer: "ARC <https://github.com/itsARCn/Nectar>"
+maintainer: "ARC <https://github.com/itsARCn/Hive_Launcher>"
 description: "A fast, modern Minecraft launcher crafted with Rust & Qt 6"
-homepage: "https://github.com/itsARCn/Nectar"
-license: "LicenseRef-Nectar-Source-Available"
+homepage: "https://github.com/itsARCn/Hive_Launcher"
+license: "LicenseRef-Hive-Source-Available"
 
 contents:
-  - src: target/release/nectar
-    dst: /usr/bin/nectar
+  - src: target/release/hive
+    dst: /usr/bin/hive
     file_info:
       mode: 0755
-  - src: packaging/nectar.desktop
-    dst: /usr/share/applications/nectar.desktop
+  - src: packaging/hive.desktop
+    dst: /usr/share/applications/hive.desktop
+    file_info:
+      mode: 0644
+  - src: assets/brand/hive-logo-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/hive.png
     file_info:
       mode: 0644
   - src: README.md
-    dst: /usr/share/doc/nectar/README.md
+    dst: /usr/share/doc/hive/README.md
   - src: LICENSE
-    dst: /usr/share/doc/nectar/LICENSE
+    dst: /usr/share/doc/hive/LICENSE

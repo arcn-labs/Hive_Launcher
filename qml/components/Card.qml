@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import app.nectar
+import app.hive
 
 // A content surface: filled in Bloom, honey-edged in Hive, frosted optical glass in Glass,
 // hairline-bordered in Graphite.

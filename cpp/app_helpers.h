@@ -54,13 +54,13 @@ bool copy_text_to_clipboard(rust::Str text);
 // Copies an image file to system clipboard as image data, PNG mime, and local file URL
 bool copy_image_file_to_clipboard(rust::Str file_path);
 
-// Installs the NectarLink and Qt translations for `language` (a locale name
+// Installs the HiveLink and Qt translations for `language` (a locale name
 // such as "zh_CN", or "" for the system's), replacing those installed before.
 // `dir` is the folder holding the executable, where windeployqt and the
 // packaging script stage the .qm files. Call after QGuiApplication is
 // created and before the QML engine loads, so that every qsTr() resolves on
 // the first pass; called again later, it retranslates the open windows.
-// Returns true when NectarLink's own translation was found and installed.
+// Returns true when HiveLink's own translation was found and installed.
 bool install_translator(rust::Str dir, rust::Str language);
 rust::Vec<rust::String> system_ui_languages();
 

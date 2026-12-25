@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Authentication subsystem for Nectar (Dual Auth: Offline and Microsoft Online).
+//! Authentication subsystem for Hive (Dual Auth: Offline and Microsoft Online).
 
 pub mod data;
 pub mod error;
@@ -26,7 +26,7 @@ pub fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
-            .thread_name("nectar-worker")
+            .thread_name("hive-worker")
             .build()
             .expect("failed to start background tokio runtime")
     })

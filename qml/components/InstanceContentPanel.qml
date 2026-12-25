@@ -2,11 +2,11 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import app.nectar
+import app.hive
 
-// Native Nectar Unified Content Control Panel.
+// Native Hive Unified Content Control Panel.
 // Manages Mods, Resource Packs, Shaders, and Data Packs in one clean theme-native view
-// with hover-open category/sort dropdowns, Nectar Segmented status control,
+// with hover-open category/sort dropdowns, Hive Segmented status control,
 // embedded mod/pack logo & metadata extraction, toggling, and deletion.
 Item {
     id: panel
@@ -1206,7 +1206,7 @@ Item {
                             }
                         }
 
-                        // Native Nectar Segmented Control (System/Light/Dark sliding pill style)
+                        // Native Hive Segmented Control (System/Light/Dark sliding pill style)
                         Segmented {
                             implicitHeight: 28
                             trackColor: Theme.surfaceContainer
@@ -1478,7 +1478,7 @@ Item {
                                     }
                                 }
 
-                                // Nectar Native Toggle Switch (O(1) in-place update, smooth animation!)
+                                // Hive Native Toggle Switch (O(1) in-place update, smooth animation!)
                                 Toggle {
                                     checked: delegateRoot.is_enabled
                                     label: qsTr("Toggle %1").arg(delegateRoot.item_name)

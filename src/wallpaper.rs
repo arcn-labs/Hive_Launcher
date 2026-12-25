@@ -54,7 +54,7 @@ pub fn scheme_json() -> Option<String> {
     Some(palette::scheme_json(s).to_string())
 }
 
-/// Returns the catalog of built-in shader wallpapers for Nectar.
+/// Returns the catalog of built-in shader wallpapers for Hive.
 pub fn wallpapers_catalog_json() -> String {
     let list = [
         ("cherry_rainbow", "Cherry Rainbow", "cherry_rainbow.jpg"),

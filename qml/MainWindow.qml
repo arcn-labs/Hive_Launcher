@@ -4,7 +4,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Effects
-import app.nectar
+import app.hive
 
 // The main window: navigation rail, title bar and pages. Before any device
 // is paired it shows the welcome (pairing) screen instead.
@@ -148,7 +148,7 @@ NativeWindow {
 
     width: normalWidth
     height: normalHeight
-    title: "Nectar"
+    title: "Hive Launcher"
 
     function screenKey(s) {
         if (!s) return ""
@@ -594,25 +594,21 @@ NativeWindow {
         color: "transparent"
         property string hoveredNav: ""
 
-        Rectangle {
+        Image {
             id: mark
             anchors.horizontalCenter: parent.horizontalCenter
             // Centered on the top bar, level with the page title and the window buttons.
-            y: (Theme.topBarHeight - height) / 2
+            y: (Theme.topBarHeight - height) / 2 + 5
             width: 38; height: 38
-            radius: Theme.radiusSm
-            color: Theme.graphite ? Theme.surfaceContent : Theme.primary
-            Icon {
-                anchors.centerIn: parent
-                path: Icons.mark
-                stroke: 2.4
-                color: Theme.graphite ? Theme.surface : Theme.primaryContent
-            }
+            source: "qrc:/brand/hive-logo.png"
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
         }
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: mark.bottom
-            anchors.topMargin: 31
+            anchors.topMargin: 26
             spacing: 6
             NavItem {
                 iconPath: Icons.home
@@ -1599,7 +1595,7 @@ NativeWindow {
                     anchors.fill: parent
                     property bool visited: true
                     active: pageLoader.isReady && (visited || window.page === "home" || window.page === "")
-                    source: "qrc:/qt/qml/app/nectar/qml/pages/HomePage.qml"
+                    source: "qrc:/qt/qml/app/hive/qml/pages/HomePage.qml"
                     visible: window.page === "home" || window.page === ""
                     onVisibleChanged: if (item) item.active = visible
                     onLoaded: {
@@ -1614,7 +1610,7 @@ NativeWindow {
                     anchors.fill: parent
                     property bool visited: false
                     active: pageLoader.isReady && (visited || window.page === "instances")
-                    source: "qrc:/qt/qml/app/nectar/qml/pages/InstancesPage.qml"
+                    source: "qrc:/qt/qml/app/hive/qml/pages/InstancesPage.qml"
                     visible: window.page === "instances"
                     onVisibleChanged: if (visible && !visited) Qt.callLater(() => { instancesPageLoader.visited = true })
                     onLoaded: {
@@ -1628,7 +1624,7 @@ NativeWindow {
                     anchors.fill: parent
                     property bool visited: false
                     active: pageLoader.isReady && (visited || window.page === "explore")
-                    source: "qrc:/qt/qml/app/nectar/qml/pages/ExplorePage.qml"
+                    source: "qrc:/qt/qml/app/hive/qml/pages/ExplorePage.qml"
                     visible: window.page === "explore"
                     onVisibleChanged: if (visible && !visited) Qt.callLater(() => { explorePageLoader.visited = true })
                     onLoaded: {
@@ -1646,7 +1642,7 @@ NativeWindow {
                     anchors.fill: parent
                     property bool visited: false
                     active: pageLoader.isReady && (visited || window.page === "skins")
-                    source: "qrc:/qt/qml/app/nectar/qml/pages/SkinsPage.qml"
+                    source: "qrc:/qt/qml/app/hive/qml/pages/SkinsPage.qml"
                     visible: window.page === "skins"
                     onVisibleChanged: if (visible && !visited) Qt.callLater(() => { skinsPageLoader.visited = true })
                     onLoaded: {
@@ -1660,7 +1656,7 @@ NativeWindow {
                     anchors.fill: parent
                     property bool visited: false
                     active: pageLoader.isReady && (visited || window.page === "accounts")
-                    source: "qrc:/qt/qml/app/nectar/qml/pages/AccountsPage.qml"
+                    source: "qrc:/qt/qml/app/hive/qml/pages/AccountsPage.qml"
                     visible: window.page === "accounts"
                     onVisibleChanged: if (visible && !visited) Qt.callLater(() => { accountsPageLoader.visited = true })
                     onLoaded: {
@@ -1674,7 +1670,7 @@ NativeWindow {
                     anchors.fill: parent
                     property bool visited: false
                     active: pageLoader.isReady && (visited || window.page === "settings")
-                    source: "qrc:/qt/qml/app/nectar/qml/pages/SettingsPage.qml"
+                    source: "qrc:/qt/qml/app/hive/qml/pages/SettingsPage.qml"
                     visible: window.page === "settings"
                     onVisibleChanged: if (visible) visited = true
                     onLoaded: {
@@ -1689,15 +1685,15 @@ NativeWindow {
 
     StarPrompt {
         eligible: false
-        onStarred: Qt.openUrlExternally("https://github.com/ItsARCn/Nectar")
-        onSupported: Qt.openUrlExternally("https://github.com/ItsARCn/Nectar")
+        onStarred: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher")
+        onSupported: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher")
     }
 
     // ---- First run ----
     Loader {
         anchors.fill: parent
         active: AppController.status !== "ready"
-        source: active ? "qrc:/qt/qml/app/nectar/qml/pages/WelcomePage.qml" : ""
+        source: active ? "qrc:/qt/qml/app/hive/qml/pages/WelcomePage.qml" : ""
     }
 
     Loader {
@@ -1705,7 +1701,7 @@ NativeWindow {
         objectName: "walkthroughLoader"
         anchors.fill: parent
         active: window.showWalkthrough
-        source: active ? "qrc:/qt/qml/app/nectar/qml/pages/WalkthroughPage.qml" : ""
+        source: active ? "qrc:/qt/qml/app/hive/qml/pages/WalkthroughPage.qml" : ""
         onLoaded: {
             if ("deviceId" in item)
                 item.deviceId = Qt.binding(() => window.currentDeviceId)
@@ -1905,7 +1901,7 @@ NativeWindow {
         id: doctorLoader
         anchors.fill: parent
         active: false
-        source: active ? "qrc:/qt/qml/app/nectar/qml/components/DoctorSheet.qml" : ""
+        source: active ? "qrc:/qt/qml/app/hive/qml/components/DoctorSheet.qml" : ""
         onLoaded: item.open()
     }
     Connections {
@@ -1932,7 +1928,7 @@ NativeWindow {
         id: commandPaletteLoader
         anchors.fill: parent
         active: AppController.commandPaletteOpen
-        source: active ? "qrc:/qt/qml/app/nectar/qml/components/CommandPalette.qml" : ""
+        source: active ? "qrc:/qt/qml/app/hive/qml/components/CommandPalette.qml" : ""
     }
 
     Toast {

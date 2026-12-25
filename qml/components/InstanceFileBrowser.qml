@@ -2,9 +2,9 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import app.nectar
+import app.hive
 
-// Native Nectar in-app File Browser for an instance's minecraft/ directory.
+// Native Hive in-app File Browser for an instance's minecraft/ directory.
 // Supports directory navigation, breadcrumbs, sorting, search, file/folder creation,
 // renaming, deletion with confirmation, inline text editing, and image preview.
 Item {

@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import app.nectar
+import app.hive
 
 Item {
     id: panel
@@ -128,7 +128,7 @@ Item {
         } catch(e) {}
     }
 
-    // Auto-refresh when user alt-tabs back to Nectar from Minecraft or another window
+    // Auto-refresh when user alt-tabs back to Hive from Minecraft or another window
     Connections {
         target: Qt.application
         function onStateChanged() {

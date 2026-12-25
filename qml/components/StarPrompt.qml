@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Shapes
-import app.nectar
+import app.hive
 
 // Asks once for a star on GitHub (or support): right as the window opens after an update, or
 // after ten minutes of use on a new install. A honeycomb cell lands in the corner
@@ -308,7 +308,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     role: "body"
                     color: Theme.surfaceContent
-                    text: internal.phase === "thanks" ? qsTr("Thank you!") : qsTr("Enjoying NectarLink?")
+                    text: internal.phase === "thanks" ? qsTr("Thank you!") : qsTr("Enjoying HiveLink?")
                     rightPadding: internal.phase === "thanks" ? 10 : 4
                 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import app.nectar
+import app.hive
 
 // Calls: recent calls and contacts on the left, the active call and a
 // keypad dialer on the right. Audio stays on the phone; calls and texts

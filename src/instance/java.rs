@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Nectar-managed isolated Java runtime manager (`~/.local/share/nectar/java/`).
-//! Downloads official Eclipse Temurin JREs from Adoptium so Nectar never depends on system Java.
+//! Hive-managed isolated Java runtime manager (`~/.local/share/hive/java/`).
+//! Downloads official Eclipse Temurin JREs from Adoptium so Hive never depends on system Java.
 
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::Client;
@@ -18,11 +18,11 @@ pub struct ManagedJavaInfo {
     pub managed: bool,
 }
 
-/// Returns the isolated Java directory: `~/.local/share/nectar/java`
+/// Returns the isolated Java directory: `~/.local/share/hive/java`
 pub fn managed_java_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("nectar")
+        .join("hive")
         .join("java")
 }
 
@@ -73,7 +73,7 @@ fn java_bin_name() -> &'static str {
     }
 }
 
-/// List all Java runtimes managed by Nectar under `~/.local/share/nectar/java/`.
+/// List all Java runtimes managed by Hive under `~/.local/share/hive/java/`.
 pub fn list_managed_javas() -> Vec<ManagedJavaInfo> {
     let root = managed_java_dir();
     let mut out = Vec::new();
@@ -134,7 +134,7 @@ fn list_system_jvms() -> Vec<ManagedJavaInfo> {
 
 /// Resolve the best Java binary for a specific required Java major version.
 pub fn find_java_for_major(target: u32) -> Option<ManagedJavaInfo> {
-    // 1. Exact match in Nectar-managed directory (preferred)
+    // 1. Exact match in Hive-managed directory (preferred)
     if let Some(found) = list_managed_javas().into_iter().find(|j| j.major == target) {
         return Some(found);
     }
@@ -190,7 +190,7 @@ fn adoptium_arch() -> &'static str {
     }
 }
 
-/// Download and install an Eclipse Temurin JRE from Adoptium into `~/.local/share/nectar/java/java-{major}/`.
+/// Download and install an Eclipse Temurin JRE from Adoptium into `~/.local/share/hive/java/java-{major}/`.
 pub async fn install_managed_java(major: u32) -> Result<ManagedJavaInfo> {
     install_managed_java_with_progress(major, |_, _, _| {}).await
 }
@@ -225,7 +225,7 @@ where
     );
 
     let client = Client::builder()
-        .user_agent("NectarLauncher/0.1.0")
+        .user_agent("HiveLauncher/0.1.0")
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(300))
         .build()?;
@@ -330,7 +330,7 @@ where
     })
 }
 
-/// Remove a Nectar-managed Java runtime directory.
+/// Remove a Hive-managed Java runtime directory.
 pub async fn remove_managed_java(major: u32) -> Result<()> {
     let target_dir = managed_java_dir().join(format!("java-{major}"));
     if target_dir.exists() {

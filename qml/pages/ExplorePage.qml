@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Shapes
 import QtQuick.Effects
-import app.nectar
+import app.hive
 
 // Explore Page: High-performance Modrinth & CurseForge catalog browser
 // Supporting Mods, Resource Packs, Data Packs, Shaders, and Modpacks with

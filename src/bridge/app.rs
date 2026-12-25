@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `AppController`: Central state and controls for the Nectar Minecraft Launcher.
+//! `AppController`: Central state and controls for the Hive Minecraft Launcher.
 
 use std::pin::Pin;
 use cxx_qt::Threading;
@@ -242,6 +242,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "stopInstance"]
         fn stop_instance(self: Pin<&mut AppController>, id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setDiscordRpcEnabled"]
+        fn set_discord_rpc_enabled(self: Pin<&mut AppController>, enabled: bool);
 
         #[qinvokable]
         #[cxx_name = "openInstanceFolder"]
@@ -1389,7 +1393,7 @@ impl qobject::AppController {
             let msg = "No Minecraft account selected. Add a Microsoft or Offline account first.";
             runtime.block_on(instance_svc.append_live_log(
                 &id_str,
-                format!("[{now}] [Nectar/ERROR]: {msg}"),
+                format!("[{now}] [Hive/ERROR]: {msg}"),
             ));
             self.as_mut().set_launch_status(QString::from(msg));
             self.as_mut().toast(QString::from(msg));
@@ -1413,14 +1417,14 @@ impl qobject::AppController {
             instance_svc.append_live_log(
                 &id_str,
                 format!(
-                    "[{now}] [Nectar/INFO]: Preparing launch for '{}' (Minecraft {} • {})",
+                    "[{now}] [Hive/INFO]: Preparing launch for '{}' (Minecraft {} • {})",
                     inst.name, inst.mc_version, loader_label
                 ),
             ).await;
             instance_svc.append_live_log(
                 &id_str,
                 format!(
-                    "[{now}] [Nectar/INFO]: Account: {} • Memory: {} MB",
+                    "[{now}] [Hive/INFO]: Account: {} • Memory: {} MB",
                     account.username, ram
                 ),
             ).await;
@@ -1445,6 +1449,11 @@ impl qobject::AppController {
                     if let Some(pid) = child.id() {
                         running_pids().lock().unwrap().insert(id_str.clone(), pid);
                     }
+                    crate::discord::set_playing(
+                        &inst_name,
+                        &inst.mc_version,
+                        inst.loader.display_name(),
+                    );
                     let _ = instance_svc.mark_played(&id_str).await;
                     let qt_ok = qt_thread.clone();
                     let name_ok = inst_name.clone();
@@ -1464,7 +1473,7 @@ impl qobject::AppController {
                             instance_svc
                                 .append_live_log(
                                     &id_str,
-                                    format!("[{ts}] [Nectar/INFO]: Game exited with status: {status}"),
+                                    format!("[{ts}] [Hive/INFO]: Game exited with status: {status}"),
                                 )
                                 .await;
                         }
@@ -1473,12 +1482,13 @@ impl qobject::AppController {
                             instance_svc
                                 .append_live_log(
                                     &id_str,
-                                    format!("[{ts}] [Nectar/ERROR]: Process wait error: {err}"),
+                                    format!("[{ts}] [Hive/ERROR]: Process wait error: {err}"),
                                 )
                                 .await;
                         }
                     }
                     running_pids().lock().unwrap().remove(&id_str);
+                    crate::discord::set_idle();
                     let _ = qt_thread.queue(move |mut app| {
                         app.as_mut().set_running_instance_id(QString::from(""));
                         app.as_mut().set_launch_status(QString::from(""));
@@ -1489,7 +1499,7 @@ impl qobject::AppController {
                     let err_msg = format!("Launch failed: {err}");
                     let ts = chrono::Local::now().format("%H:%M:%S");
                     instance_svc
-                        .append_live_log(&id_str, format!("[{ts}] [Nectar/ERROR]: {err_msg}"))
+                        .append_live_log(&id_str, format!("[{ts}] [Hive/ERROR]: {err_msg}"))
                         .await;
                     tracing::error!("{err_msg}");
                     let _ = qt_thread.queue(move |mut app| {
@@ -1525,7 +1535,12 @@ impl qobject::AppController {
             self.as_mut().set_running_instance_id(QString::from(""));
             self.as_mut().set_launch_status(QString::from(""));
             self.as_mut().set_launch_progress(0.0);
+            crate::discord::set_idle();
         }
+    }
+
+    pub fn set_discord_rpc_enabled(self: Pin<&mut Self>, enabled: bool) {
+        crate::discord::set_enabled(enabled);
     }
 
     pub fn open_instance_folder(self: Pin<&mut Self>, id: &QString) {
@@ -1889,7 +1904,7 @@ impl qobject::AppController {
                     .post("https://api.mclo.gs/1/log")
                     .json(&serde_json::json!({
                         "content": text,
-                        "source": "Nectar Launcher"
+                        "source": "Hive Launcher"
                     }))
                     .send()
                     .await
@@ -2516,7 +2531,7 @@ impl qobject::AppController {
                     let msg = format!("Java {} installed ({})", info.major, info.path);
                     let _ = qt_thread.queue(move |mut app| {
                         app.as_mut().java_install_finished(major, true, QString::from(msg.as_str()));
-                        app.as_mut().toast(QString::from(format!("Installed Nectar Java {}", info.major).as_str()));
+                        app.as_mut().toast(QString::from(format!("Installed Hive Java {}", info.major).as_str()));
                     });
                 }
                 Err(err) => {
@@ -2851,7 +2866,7 @@ impl qobject::AppController {
             let _ = qt_thread.queue(move |mut app| match res {
                 Ok(()) => {
                     app.as_mut().java_install_finished(major, true, QString::from("Removed"));
-                    app.as_mut().toast(QString::from(format!("Removed Nectar Java {m}").as_str()));
+                    app.as_mut().toast(QString::from(format!("Removed Hive Java {m}").as_str()));
                 }
                 Err(err) => {
                     let msg = format!("Failed to remove Java {m}: {err}");

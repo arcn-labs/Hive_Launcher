@@ -82,9 +82,9 @@ jobs:
 
       - name: Package portable tar.gz
         run: |
-          PKG="nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}"
+          PKG="hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}"
           mkdir -p "$PKG"
-          cp target/release/nectar "$PKG/"
+          cp target/release/hive "$PKG/"
           cp README.md LICENSE "$PKG/"
           tar -czf "${PKG}.tar.gz" "$PKG"
 
@@ -96,41 +96,41 @@ jobs:
           NFPM_VER=$(curl -fsSL https://api.github.com/repos/goreleaser/nfpm/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"v([^"]+)".*/\1/')
           curl -fsSL -o nfpm.tar.gz "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_${{ matrix.nfpm_arch }}.tar.gz"
           tar -xzf nfpm.tar.gz nfpm
-          ./nfpm package --config packaging/nfpm.yaml --packager deb --target "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.deb"
-          ./nfpm package --config packaging/nfpm.yaml --packager rpm --target "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.rpm"
+          ./nfpm package --config packaging/nfpm.yaml --packager deb --target "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.deb"
+          ./nfpm package --config packaging/nfpm.yaml --packager rpm --target "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.rpm"
 
       - name: Package AppImage
         continue-on-error: true
         run: |
           mkdir -p AppDir/usr/bin AppDir/usr/share/applications
-          cp target/release/nectar AppDir/usr/bin/nectar
-          cp packaging/nectar.desktop AppDir/usr/share/applications/nectar.desktop
+          cp target/release/hive AppDir/usr/bin/hive
+          cp packaging/hive.desktop AppDir/usr/share/applications/hive.desktop
           curl -fsSL -o linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.ld_arch }}.AppImage"
           curl -fsSL -o linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${{ matrix.ld_arch }}.AppImage"
           chmod +x linuxdeploy linuxdeploy-plugin-qt
           export APPIMAGE_EXTRACT_AND_RUN=1
           export QML_SOURCES_PATHS="$PWD/qml"
           export QMAKE="${Qt6_ROOT_DIR:-$QT_ROOT_DIR}/bin/qmake"
-          ./linuxdeploy --appdir AppDir --plugin qt --desktop-file packaging/nectar.desktop --output appimage
-          mv Nectar-*.AppImage "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.AppImage" || true
+          ./linuxdeploy --appdir AppDir --plugin qt --desktop-file packaging/hive.desktop --icon-file assets/brand/hive-logo-256.png --output appimage
+          mv Hive-*.AppImage "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.AppImage" || true
 
       - name: Package Flatpak bundle
         continue-on-error: true
         run: |
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
-          flatpak-builder --user --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/app.nectar.Nectar.yml
-          flatpak build-bundle flatpak-repo "nectar-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.flatpak" app.nectar.Nectar
+          flatpak-builder --user --force-clean --repo=flatpak-repo flatpak-build packaging/flatpak/app.hive.Hive.yml
+          flatpak build-bundle flatpak-repo "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.flatpak" app.hive.Hive
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
           path: |
-            nectar-*-linux-${{ matrix.arch }}.tar.gz
-            nectar-*-linux-${{ matrix.arch }}.deb
-            nectar-*-linux-${{ matrix.arch }}.rpm
-            nectar-*-linux-${{ matrix.arch }}.AppImage
-            nectar-*-linux-${{ matrix.arch }}.flatpak
+            hive-*-linux-${{ matrix.arch }}.tar.gz
+            hive-*-linux-${{ matrix.arch }}.deb
+            hive-*-linux-${{ matrix.arch }}.rpm
+            hive-*-linux-${{ matrix.arch }}.AppImage
+            hive-*-linux-${{ matrix.arch }}.flatpak
 
   build-windows:
     name: Build Windows (${{ matrix.arch }})
@@ -168,11 +168,11 @@ jobs:
       - name: Deploy Qt DLLs & package portable zip
         shell: pwsh
         run: |
-          $pkg = "nectar-${{ needs.meta.outputs.tag }}-windows-${{ matrix.arch }}"
+          $pkg = "hive-${{ needs.meta.outputs.tag }}-windows-${{ matrix.arch }}"
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
-          Copy-Item "target\release\nectar.exe" "dist\"
+          Copy-Item "target\release\hive.exe" "dist\"
           Copy-Item "README.md", "LICENSE" "dist\"
-          windeployqt --qmldir qml --no-translations "dist\nectar.exe"
+          windeployqt --qmldir qml --no-translations "dist\hive.exe"
           Compress-Archive -Path "dist\*" -DestinationPath "$pkg.zip" -Force
 
       - name: Build setup .exe installer (Inno Setup)
@@ -183,14 +183,14 @@ jobs:
             "/DAppVersion=${{ needs.meta.outputs.version }}" `
             "/DAppTag=${{ needs.meta.outputs.tag }}" `
             "/DAppArch=${{ matrix.arch }}" `
-            "packaging\windows\nectar.iss"
+            "packaging\windows\hive.iss"
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
           path: |
-            nectar-*-windows-${{ matrix.arch }}.zip
-            nectar-*-windows-${{ matrix.arch }}-setup.exe
+            hive-*-windows-${{ matrix.arch }}.zip
+            hive-*-windows-${{ matrix.arch }}-setup.exe
 
   publish-release:
     name: Create Tag & GitHub Release
@@ -205,7 +205,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.meta.outputs.tag }}
-          name: Nectar ${{ needs.meta.outputs.tag }}
+          name: Hive Launcher ${{ needs.meta.outputs.tag }}
           body_path: ${{ needs.meta.outputs.notes_path }}
           files: |
             artifacts/*/*.tar.gz

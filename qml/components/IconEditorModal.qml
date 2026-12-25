@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import app.nectar
+import app.hive
 
 // Modrinth-style Custom Instance Icon Editor Modal Dialog
 Item {

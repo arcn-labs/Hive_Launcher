@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
-import app.nectar
+import app.hive
 
 // Settings: Two-pane categorized layout for Appearance, Minecraft & Java, General, and About.
 Item {
@@ -66,7 +66,7 @@ Item {
         { id: "appearance", title: qsTr("Appearance"), icon: Icons.palette, subtitle: qsTr("Theme, mode & colors") },
         { id: "minecraft", title: qsTr("Minecraft"), icon: Icons.sparkle, subtitle: qsTr("Java runtime, RAM & flags") },
         { id: "general", title: qsTr("General"), icon: Icons.settings, subtitle: qsTr("Directories & launcher behavior") },
-        { id: "about", title: qsTr("About Nectar"), icon: Icons.info, subtitle: qsTr("Version & credits") }
+        { id: "about", title: qsTr("About Hive Launcher"), icon: Icons.info, subtitle: qsTr("Version & credits") }
     ]
 
     readonly property var activeCategoryObj: {
@@ -620,8 +620,8 @@ Item {
                             ListRow {
                                 width: parent.width
                                 iconPath: Icons.coffee
-                                title: qsTr("Nectar-Managed Java Runtimes")
-                                description: qsTr("Download isolated Eclipse Temurin JREs so Nectar never depends on system Java.")
+                                title: qsTr("Hive-Managed Java Runtimes")
+                                description: qsTr("Download isolated Eclipse Temurin JREs so Hive never depends on system Java.")
 
                                 Button {
                                     variant: "tonal"
@@ -1024,7 +1024,7 @@ Item {
                             width: parent.width
                             iconPath: Icons.folder
                             title: qsTr("Instances Directory")
-                            description: qsTr("~/.local/share/nectar/instances")
+                            description: qsTr("~/.local/share/hive/instances")
                             Button {
                                 variant: "tonal"
                                 size: "sm"
@@ -1055,7 +1055,7 @@ Item {
                             width: parent.width
                             iconPath: Icons.play
                             title: qsTr("Hide on game launch")
-                            description: qsTr("Minimize Nectar when Minecraft starts running.")
+                            description: qsTr("Minimize Hive when Minecraft starts running.")
                             Toggle {
                                 checked: Preferences.hideOnLaunch
                                 onToggled: (on) => {
@@ -1100,7 +1100,7 @@ Item {
                                 spacing: 2
                                 Txt {
                                     role: "headline"
-                                    text: "Nectar"
+                                    text: "Hive Launcher"
                                 }
                                 Txt {
                                     role: "bodySmall"
@@ -1117,7 +1117,7 @@ Item {
                             role: "body"
                             muted: true
                             wrapMode: Text.WordWrap
-                            text: qsTr("Nectar is a high-performance native Minecraft launcher built with Rust, CXX-Qt, and Qt 6. Designed and customized by ARC (ItsARCn).")
+                            text: qsTr("Hive is a high-performance native Minecraft launcher built with Rust, CXX-Qt, and Qt 6. Designed and customized by ARC (ItsARCn).")
                         }
 
                         Row {
@@ -1127,7 +1127,7 @@ Item {
                                 size: "sm"
                                 iconPath: Icons.globe
                                 text: qsTr("GitHub Repository")
-                                onClicked: Qt.openUrlExternally("https://github.com/ItsARCn/Nectar")
+                                onClicked: Qt.openUrlExternally("https://github.com/itsARCn/Hive_Launcher_Launcher")
                             }
                         }
                     }

@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import app.nectar
+import app.hive
 
 Item {
     id: dropdown

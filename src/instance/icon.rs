@@ -119,7 +119,7 @@ pub struct GradientPreset {
 }
 
 pub const PRESET_GRADIENTS: &[GradientPreset] = &[
-    GradientPreset { name: "Nectar Sunset", top: "#FF7E47", bottom: "#631F00" },
+    GradientPreset { name: "Hive Sunset", top: "#FF7E47", bottom: "#631F00" },
     GradientPreset { name: "Amber Honey", top: "#FBBF24", bottom: "#78350F" },
     GradientPreset { name: "Emerald Forest", top: "#34D399", bottom: "#064E3B" },
     GradientPreset { name: "Lapis Ocean", top: "#38BDF8", bottom: "#0C4A6E" },

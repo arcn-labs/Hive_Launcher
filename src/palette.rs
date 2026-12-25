@@ -834,7 +834,7 @@ mod tests {
     #[test]
     fn has_the_structure_of_the_token_presets() {
         let tokens: serde_json::Value =
-            serde_json::from_str(include_str!("../reference/nectar/docs/design/tokens.json")).unwrap();
+            serde_json::from_str(include_str!("../reference/hive/docs/design/tokens.json")).unwrap();
         let seeds = tokens["themes"]["bloom"]["seeds"].as_object().unwrap();
         assert!(!seeds.is_empty());
         let mut mismatches = Vec::new();

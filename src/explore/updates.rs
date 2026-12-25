@@ -48,7 +48,7 @@ fn http_client() -> reqwest::Client {
     let mut headers = HeaderMap::new();
     headers.insert(
         USER_AGENT,
-        HeaderValue::from_static("ARC/Nectar-Minecraft-Launcher/0.1.0"),
+        HeaderValue::from_static("ARC/Hive-Minecraft-Launcher/0.1.0"),
     );
     reqwest::Client::builder()
         .default_headers(headers)

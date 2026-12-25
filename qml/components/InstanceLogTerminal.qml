@@ -2,10 +2,10 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import app.nectar
+import app.hive
 
-// Native Nectar Minimal Live Log Terminal & Viewer.
-// Adapts cleanly to all Nectar themes, provides distraction-free monospace viewing,
+// Native Hive Minimal Live Log Terminal & Viewer.
+// Adapts cleanly to all Hive themes, provides distraction-free monospace viewing,
 // line filtering, auto-scroll, and 1-click sharing to https://mclo.gs/.
 Item {
     id: terminal
