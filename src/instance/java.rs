@@ -104,7 +104,8 @@ pub fn list_managed_javas() -> Vec<ManagedJavaInfo> {
 
 /// Scan `/usr/lib/jvm/` on Linux for installed JDK/JRE runtimes.
 fn list_system_jvms() -> Vec<ManagedJavaInfo> {
-    let mut out = Vec::new();
+    #[allow(unused_mut)]
+    let mut out: Vec<ManagedJavaInfo> = Vec::new();
     #[cfg(target_os = "linux")]
     {
         if let Ok(entries) = std::fs::read_dir("/usr/lib/jvm") {

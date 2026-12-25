@@ -102,17 +102,18 @@ jobs:
       - name: Package AppImage
         continue-on-error: true
         run: |
-          mkdir -p AppDir/usr/bin AppDir/usr/share/applications
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
           cp target/release/hive AppDir/usr/bin/hive
           cp packaging/hive.desktop AppDir/usr/share/applications/hive.desktop
+          cp assets/brand/hive-logo-256.png AppDir/usr/share/icons/hicolor/256x256/apps/hive.png
           curl -fsSL -o linuxdeploy "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.ld_arch }}.AppImage"
           curl -fsSL -o linuxdeploy-plugin-qt "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-${{ matrix.ld_arch }}.AppImage"
           chmod +x linuxdeploy linuxdeploy-plugin-qt
           export APPIMAGE_EXTRACT_AND_RUN=1
           export QML_SOURCES_PATHS="$PWD/qml"
           export QMAKE="${Qt6_ROOT_DIR:-$QT_ROOT_DIR}/bin/qmake"
-          ./linuxdeploy --appdir AppDir --plugin qt --desktop-file packaging/hive.desktop --icon-file assets/brand/hive-logo-256.png --output appimage
-          mv Hive-*.AppImage "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.AppImage" || true
+          ./linuxdeploy --appdir AppDir --plugin qt --desktop-file packaging/hive.desktop --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/hive.png --output appimage
+          mv Hive*.AppImage "hive-${{ needs.meta.outputs.tag }}-linux-${{ matrix.arch }}.AppImage" || true
 
       - name: Package Flatpak bundle
         continue-on-error: true
